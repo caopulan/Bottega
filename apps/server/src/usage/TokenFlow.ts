@@ -177,7 +177,7 @@ const make = Effect.gen(function* () {
       .writeFileString(marker, "1\n")
       .pipe(Effect.mapError(() => new TokenFlowError({ stage: "settings" })));
     enabled = true;
-    yield* run("automatic");
+    yield* Effect.asVoid(run("automatic"));
   });
   const changeSettings = Effect.fn("TokenFlow.changeSettings")(function* (
     command: TokenFlowCommand,
@@ -206,7 +206,7 @@ const make = Effect.gen(function* () {
     if (action === "pause" || action === "resume") {
       yield* cli.invoke("configure", { paused: action === "pause" });
       yield* cli.invalidate;
-      if (action === "resume") yield* run("automatic");
+      if (action === "resume") yield* Effect.asVoid(run("automatic"));
       return {};
     }
     if (action === "logout") {
@@ -291,7 +291,7 @@ const make = Effect.gen(function* () {
       yield* cli.invalidate;
     }
     if (action === "finishDevice" && !enabled) yield* enable;
-    else yield* run("automatic");
+    else yield* Effect.asVoid(run("automatic"));
     return {};
   }, lock.withPermits(1));
 

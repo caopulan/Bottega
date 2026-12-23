@@ -386,12 +386,12 @@ const make = Effect.gen(function* () {
           ? cli
               .request(server, "/api/me", { bearer })
               .pipe(Effect.flatMap(Schema.decodeUnknownEffect(AccountMe)), Effect.result)
-          : Effect.succeed(undefined),
+          : Effect.undefined,
         readMeta
           ? cli
               .request(server, "/api/devices", { bearer })
               .pipe(Effect.flatMap(Schema.decodeUnknownEffect(AccountDevices)), Effect.result)
-          : Effect.succeed(undefined),
+          : Effect.undefined,
       ],
       { concurrency: 5 },
     );
