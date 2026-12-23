@@ -1,5 +1,10 @@
 import { describe, expect, it } from "@effect/vitest";
-import { canRequestGatewayMethod, createBinding, mapGatewayError } from "./gateway.ts";
+import {
+  canRequestGatewayMethod,
+  createBinding,
+  isLocalHostGateway,
+  mapGatewayError,
+} from "./gateway.ts";
 
 describe("OpenClaw Gateway bindings", () => {
   it("keeps the device during a local credential update and isolates another endpoint", () => {
@@ -50,5 +55,26 @@ describe("OpenClaw Gateway bindings", () => {
     expect(
       mapGatewayError(new Error("Enable the Bottega Collaboration channel in OpenClaw.")).reason,
     ).toBe("unsupported");
+  });
+  it("recognizes local Gateways across loopback, mDNS, and Tailscale hostnames without matching other machines", () => {
+    expect(isLocalHostGateway("ws://127.0.0.1:18789", "workstation")).toBe(true);
+    expect(isLocalHostGateway("ws://localhost:18789", "workstation")).toBe(true);
+    expect(isLocalHostGateway("wss://workstation.local:18789", "workstation.local")).toBe(true);
+    expect(
+      isLocalHostGateway(
+        "wss://workstation.tailnet.ts.net",
+        "workstation.local",
+        "workstation.tailnet.ts.net.",
+      ),
+    ).toBe(true);
+    expect(
+      isLocalHostGateway(
+        "wss://workstation.other.ts.net",
+        "workstation.local",
+        "workstation.tailnet.ts.net",
+      ),
+    ).toBe(false);
+    expect(isLocalHostGateway("wss://workstation.example.org", "workstation.local")).toBe(false);
+    expect(isLocalHostGateway("wss://other-host.tailnet.ts.net", "workstation.local")).toBe(false);
   });
 });

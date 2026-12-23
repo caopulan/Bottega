@@ -1,8 +1,11 @@
+import * as HostProcess from "@renaissancemind/shared/HostProcess";
 import * as Digest from "effect/crypto/Digest";
 import * as Hex from "effect/encoding/Hex";
 import * as Schema from "effect/Schema";
 import * as Clock from "effect/Clock";
 import {
+  type EnvironmentId,
+  isOpenClawProjectSessionKey,
   openClawSourceMessage,
   OpenClawError,
   OpenClawInputAttachments,
@@ -13,9 +16,11 @@ import {
   type OpenClawChatMessage,
   type OpenClawMessageOrigin,
   type OpenClawDirectoryAgent,
+  type OpenClawOperate,
   type OpenClawProjectSession,
   type OpenClawReceipt,
   type OpenClawSource,
+  type ProjectId,
 } from "@renaissancemind/contracts";
 import * as KeyedLock from "@renaissancemind/shared/KeyedLock";
 import * as Effect from "effect/Effect";
@@ -25,12 +30,7 @@ import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import { makeProjectSessionSidebar } from "./projectSessionSidebar.ts";
-import {
-  isLoopbackGateway,
-  isOpenClawError,
-  mapGatewayError,
-  type OpenClawGateway,
-} from "./gateway.ts";
+import { isOpenClawError, mapGatewayError, type OpenClawGateway } from "./gateway.ts";
 import { claimOpenClawAttachments } from "./attachmentInputs.ts";
 import { openClawSessionKey, type makeOpenClawOperations } from "./operations.ts";
 
@@ -55,6 +55,20 @@ type Row = {
   result: string;
   created_at: number;
   origin: AssignmentOrigin;
+};
+type ProjectSessionRow = {
+  id: string;
+  binding_id: string;
+  agent_id: string;
+  session_key: string;
+  session_id: string | null;
+  project_id: ProjectId;
+  project_environment_id: EnvironmentId;
+  project_title: string;
+  workspace_root: string | null;
+  host_label: string | null;
+  native_cwd_bound: number;
+  created_at: number;
 };
 export type ActiveGateway = { gateway: OpenClawGateway; operations: Operations };
 const assignmentIdentity = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
@@ -81,6 +95,63 @@ const receipt = (row: Row): typeof OpenClawReceipt.Type => ({
   runId: row.run_id,
 });
 
+type ProjectSend = Extract<typeof OpenClawOperate.Type, { kind: "send" }>;
+
+function projectWorkContext(input: {
+  title: string;
+  projectId: ProjectId;
+  environmentId: EnvironmentId;
+  host: string | null;
+  workspace: string | null;
+  branch?: string | null | undefined;
+  bound?: boolean;
+}) {
+  // The Gateway quotes workContext for the model and preserves the original message for display.
+  const workspace = input.workspace;
+  return {
+    page: "Bottega project",
+    title: input.title.slice(0, 96),
+    ...(workspace && workspace.length <= 224 && { workspace }),
+    detail: {
+      projectId: input.projectId,
+      environmentId: input.environmentId,
+      ...(input.host && { host: input.host.slice(0, 128) }),
+      ...(input.branch
+        ? { branch: input.branch.slice(0, 128) }
+        : input.bound !== undefined
+          ? {
+              directory: input.bound
+                ? "Bound to this session"
+                : "On the specified Bottega environment only",
+            }
+          : {}),
+    },
+  };
+}
+
+export const makeProjectSend = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  return Effect.fn("OpenClawAssignments.prepareProjectSend")(function* (input: ProjectSend) {
+    const text = input.text.trim();
+    if (!isOpenClawProjectSessionKey(input.sessionKey) || /^[/!]/.test(text)) return input;
+    const [session] = yield* sql<ProjectSessionRow>`
+      SELECT * FROM openclaw_project_sessions
+      WHERE binding_id=${input.bindingId} AND agent_id=${input.agentId} AND session_key=${input.sessionKey}`;
+    if (!session) return input;
+    return {
+      ...input,
+      workContext: projectWorkContext({
+        title: session.project_title,
+        projectId: session.project_id,
+        environmentId: session.project_environment_id,
+        workspace: session.workspace_root,
+        host: session.host_label,
+        bound: session.native_cwd_bound === 1,
+      }),
+    };
+  });
+});
+
 export const makeAssignments = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const digest = yield* Digest.Digest;
@@ -88,8 +159,10 @@ export const makeAssignments = Effect.gen(function* () {
   const projects = yield* ProjectStore.ProjectStoreV2;
   const identity = yield* ServerEnvironment.ServerEnvironmentIdentity;
   const environmentId = yield* identity.getEnvironmentId;
+  const hostname = yield* HostProcess.Hostname;
   const locks = yield* KeyedLock.make<string>();
   const sidebar = yield* makeProjectSessionSidebar;
+  const prepareProjectSend = yield* makeProjectSend;
   const attachmentContext =
     yield* Effect.context<Effect.Services<ReturnType<typeof claimOpenClawAttachments>>>();
   const dispatch = Effect.fn("OpenClawAssignments.dispatch")(function* (
@@ -118,7 +191,7 @@ export const makeAssignments = Effect.gen(function* () {
           sessionKey: row.session_key,
           prefix: "project",
           displayName: titleFor(row).replace(/\s+/g, " ").slice(0, 96),
-          ...(isLoopbackGateway(active.gateway.binding.url)
+          ...(active.gateway.local
             ? { cwd: thread.worktreePath ?? project.value.workspaceRoot }
             : {}),
         }),
@@ -139,6 +212,16 @@ export const makeAssignments = Effect.gen(function* () {
           sessionId,
           requestId: row.id,
           text: row.message,
+          ...(!/^[/!]/.test(row.message.trim()) && {
+            workContext: projectWorkContext({
+              title: project.value.title,
+              projectId: row.project_id,
+              environmentId,
+              host: hostname,
+              workspace: thread.worktreePath ?? project.value.workspaceRoot,
+              branch: thread.branch,
+            }),
+          }),
           ...(row.input_attachments && { attachments: decodeFiles(row.input_attachments).claimed }),
         },
         row.source_thread_id,
@@ -232,6 +315,134 @@ export const makeAssignments = Effect.gen(function* () {
       }),
     );
   });
+  const createProjectSession = Effect.fn("OpenClawAssignments.createProjectSession")(function* (
+    active: ActiveGateway,
+    input: Extract<typeof OpenClawOperate.Type, { kind: "create" }>,
+  ) {
+    if (!input.project) return yield* new OpenClawError({ reason: "invalid" });
+    if (active.gateway.binding.id !== input.bindingId)
+      return yield* new OpenClawError({ reason: "conflict" });
+    const { project } = input;
+    const projectEnvironmentId = project.environmentId ?? environmentId;
+    const isLocalProject = projectEnvironmentId === environmentId;
+    const local = isLocalProject
+      ? Option.getOrUndefined(yield* projects.get(project.projectId))
+      : null;
+    if (isLocalProject && !local) return yield* new OpenClawError({ reason: "missing" });
+    const projectTitle = local?.title ?? project.title?.trim();
+    if (!projectTitle) return yield* new OpenClawError({ reason: "invalid" });
+    const workspaceRoot = local ? local.workspaceRoot : project.workspaceRoot?.trim() || null;
+    const hostLabel = isLocalProject ? hostname : project.hostLabel?.trim() || null;
+    const material = assignmentIdentity([
+      "project-session",
+      input.bindingId,
+      input.agentId,
+      project.projectId,
+      projectEnvironmentId,
+      input.requestId,
+    ]);
+    const id = Hex.encode(yield* digest.digest(Digest.sha256, new TextEncoder().encode(material)));
+    const sessionKey = openClawSessionKey(input.agentId, id, "project");
+    return yield* locks.withLock(
+      assignmentIdentity(["project-session", input.bindingId, input.agentId, sessionKey]),
+      Effect.gen(function* () {
+        const [existing] = yield* sql<ProjectSessionRow>`
+          SELECT * FROM openclaw_project_sessions
+          WHERE binding_id=${input.bindingId} AND agent_id=${input.agentId} AND session_key=${sessionKey}`;
+        if (existing?.session_id) {
+          return {
+            sessionKey: existing.session_key,
+            sessionId: existing.session_id,
+            runId: null,
+          };
+        }
+        const roster = yield* remote(() => active.operations.agents());
+        if (!roster.some((entry) => entry.id === input.agentId))
+          return yield* new OpenClawError({ reason: "missing" });
+        const canBindCwd = isLocalProject && active.gateway.local;
+        const created = yield* remote(() =>
+          active.operations.ensureSession({
+            agentId: input.agentId,
+            requestId: id,
+            sessionKey,
+            prefix: "project",
+            displayName: projectTitle.replace(/\s+/g, " ").slice(0, 96),
+            ...(canBindCwd && workspaceRoot ? { cwd: workspaceRoot } : {}),
+          }),
+        );
+        if (created.sessionKey !== sessionKey || !created.sessionId)
+          return yield* new OpenClawError({ reason: "conflict" });
+        const now = yield* Clock.currentTimeMillis;
+        const nativeCwdBound = created.cwdBound === true ? 1 : 0;
+        yield* sql`INSERT INTO openclaw_project_sessions(
+          id, binding_id, agent_id, session_key, session_id, project_id, project_environment_id,
+          project_title, workspace_root, host_label, native_cwd_bound, created_at
+        ) VALUES(
+          ${id}, ${input.bindingId}, ${input.agentId}, ${sessionKey}, ${created.sessionId},
+          ${project.projectId}, ${projectEnvironmentId}, ${projectTitle},
+          ${workspaceRoot}, ${hostLabel}, ${nativeCwdBound}, ${now}
+        ) ON CONFLICT(binding_id, agent_id, session_key) DO UPDATE SET
+          session_id=COALESCE(openclaw_project_sessions.session_id, excluded.session_id),
+          native_cwd_bound=MAX(openclaw_project_sessions.native_cwd_bound, excluded.native_cwd_bound)`;
+        return {
+          sessionKey: created.sessionKey,
+          sessionId: created.sessionId,
+          runId: created.runId,
+        };
+      }),
+    );
+  });
+
+  const forkProjectSession = Effect.fn("OpenClawAssignments.forkProjectSession")(function* (input: {
+    readonly bindingId: string;
+    readonly agentId: string;
+    readonly parentSessionKey: string;
+    readonly sessionKey: string;
+    readonly sessionId: string | null;
+    readonly title?: string | undefined;
+  }) {
+    const [parentDirect] = yield* sql<ProjectSessionRow>`
+      SELECT * FROM openclaw_project_sessions
+      WHERE binding_id=${input.bindingId} AND agent_id=${input.agentId} AND session_key=${input.parentSessionKey}`;
+    let projectId: ProjectId | null = parentDirect?.project_id ?? null;
+    const projectEnvironmentId = parentDirect?.project_environment_id ?? environmentId;
+    let projectTitle = parentDirect?.project_title ?? "";
+    let workspaceRoot: string | null = parentDirect?.workspace_root ?? null;
+    const hostLabel = parentDirect ? parentDirect.host_label : hostname;
+    const nativeCwdBound = parentDirect?.native_cwd_bound ?? 0;
+    if (!projectId) {
+      const [parentAssign] = yield* sql<Pick<Row, "project_id">>`
+        SELECT project_id FROM openclaw_project_assignments
+        WHERE binding_id=${input.bindingId} AND agent_id=${input.agentId} AND session_key=${input.parentSessionKey}
+        LIMIT 1`;
+      if (!parentAssign) return false;
+      projectId = parentAssign.project_id;
+      const found = yield* projects.get(projectId);
+      if (Option.isSome(found)) {
+        projectTitle = found.value.title;
+        workspaceRoot = found.value.workspaceRoot;
+      }
+    }
+    const material = assignmentIdentity([
+      "project-session-fork",
+      input.bindingId,
+      input.agentId,
+      input.sessionKey,
+    ]);
+    const id = Hex.encode(yield* digest.digest(Digest.sha256, new TextEncoder().encode(material)));
+    const now = yield* Clock.currentTimeMillis;
+    yield* sql`INSERT INTO openclaw_project_sessions(
+      id, binding_id, agent_id, session_key, session_id, project_id, project_environment_id,
+      project_title, workspace_root, host_label, native_cwd_bound, created_at
+    ) VALUES(
+      ${id}, ${input.bindingId}, ${input.agentId}, ${input.sessionKey}, ${input.sessionId},
+      ${projectId}, ${projectEnvironmentId}, ${projectTitle},
+      ${workspaceRoot}, ${hostLabel}, ${nativeCwdBound}, ${now}
+    ) ON CONFLICT(binding_id, agent_id, session_key) DO NOTHING`;
+    if (input.title) yield* sidebar.setTitle(input, input.title, "manual", true);
+    return true;
+  });
+
   const presentChat = Effect.fn("OpenClawAssignments.presentChat")(function* (
     input: typeof OpenClawChatInput.Type,
     chat: typeof OpenClawChat.Type,
@@ -358,28 +569,43 @@ export const makeAssignments = Effect.gen(function* () {
       sessionKey: string,
     ) => { readonly updatedAt: number; readonly lastInteractionAt: number } | undefined,
   ) {
-    const rows = yield* sql<
-      Row & {
-        first_id: string;
-        first_instruction: string;
-        first_created_at: number;
-        sidebar_title: string | null;
-        settled_at: number | null;
-        unsettled_at: number | null;
-        latest_user_message_at: number | null;
-      }
-    >`
-      SELECT assignments.*, sidebar.title AS sidebar_title, sidebar.settled_at, sidebar.unsettled_at, sidebar.latest_user_message_at FROM (
-        SELECT *, ROW_NUMBER() OVER latest AS position,
-          FIRST_VALUE(id) OVER oldest AS first_id,
-          FIRST_VALUE(COALESCE(NULLIF(TRIM(instruction),''), json_extract(input_attachments,'$.original[0].name'),'')) OVER oldest AS first_instruction,
-          FIRST_VALUE(created_at) OVER oldest AS first_created_at
-        FROM openclaw_project_assignments
-        WINDOW latest AS (PARTITION BY binding_id,agent_id,session_key ORDER BY created_at DESC,rowid DESC),
-          oldest AS (PARTITION BY binding_id,agent_id,session_key ORDER BY created_at,rowid)
-      ) assignments LEFT JOIN openclaw_project_session_sidebar sidebar USING (binding_id, agent_id, session_key)
-      WHERE position=1 ORDER BY assignments.created_at DESC`;
-    return rows.map((row): OpenClawProjectSession => {
+    const [directRows, assignmentRows] = yield* Effect.all([
+      sql<
+        ProjectSessionRow & {
+          sidebar_title: string | null;
+          settled_at: number | null;
+          unsettled_at: number | null;
+          latest_user_message_at: number | null;
+        }
+      >`
+        SELECT sessions.*, sidebar.title AS sidebar_title, sidebar.settled_at, sidebar.unsettled_at, sidebar.latest_user_message_at
+        FROM openclaw_project_sessions sessions
+        LEFT JOIN openclaw_project_session_sidebar sidebar USING (binding_id, agent_id, session_key)
+        ORDER BY sessions.created_at DESC`,
+      sql<
+        Row & {
+          first_id: string;
+          first_instruction: string;
+          first_created_at: number;
+          sidebar_title: string | null;
+          settled_at: number | null;
+          unsettled_at: number | null;
+          latest_user_message_at: number | null;
+        }
+      >`
+        SELECT assignments.*, sidebar.title AS sidebar_title, sidebar.settled_at, sidebar.unsettled_at, sidebar.latest_user_message_at FROM (
+          SELECT *, ROW_NUMBER() OVER latest AS position,
+            FIRST_VALUE(id) OVER oldest AS first_id,
+            FIRST_VALUE(COALESCE(NULLIF(TRIM(instruction),''), json_extract(input_attachments,'$.original[0].name'),'')) OVER oldest AS first_instruction,
+            FIRST_VALUE(created_at) OVER oldest AS first_created_at
+          FROM openclaw_project_assignments
+          WINDOW latest AS (PARTITION BY binding_id,agent_id,session_key ORDER BY created_at DESC,rowid DESC),
+            oldest AS (PARTITION BY binding_id,agent_id,session_key ORDER BY created_at,rowid)
+        ) assignments LEFT JOIN openclaw_project_session_sidebar sidebar USING (binding_id, agent_id, session_key)
+        WHERE position=1 ORDER BY assignments.created_at DESC`,
+    ]);
+    const results = [...directRows, ...assignmentRows].map((row): OpenClawProjectSession => {
+      const direct = "project_environment_id" in row;
       const online = row.binding_id === onlineBindingId;
       const activity = online ? sessionActivity(row.agent_id, row.session_key) : undefined;
       const times = online ? sessionTimes?.(row.agent_id, row.session_key) : undefined;
@@ -392,25 +618,31 @@ export const makeAssignments = Effect.gen(function* () {
         ? "unavailable"
         : activity === "running" || activity === "needs_you" || activity === "failed"
           ? activity
-          : !row.run_id && (row.phase === "pending" || row.phase === "sending")
+          : !direct && !row.run_id && (row.phase === "pending" || row.phase === "sending")
             ? "pending"
-            : row.phase === "failed" && !row.session_id
+            : !direct && row.phase === "failed" && !row.session_id
               ? "failed"
               : "done";
       return {
-        id: row.first_id,
+        id: direct ? row.id : row.first_id,
         bindingId: row.binding_id,
         agentId: row.agent_id,
         sessionKey: row.session_key,
         sessionId: row.session_id,
         projectId: row.project_id,
-        sourceThreadId: row.source_thread_id,
-        title: (row.sidebar_title?.trim() || row.first_instruction).slice(0, 160),
+        ...(direct && {
+          projectEnvironmentId: row.project_environment_id,
+          projectTitle: row.project_title,
+        }),
+        sourceThreadId: direct ? null : row.source_thread_id,
+        title: (
+          row.sidebar_title?.trim() || (direct ? row.project_title : row.first_instruction)
+        ).slice(0, 160),
         status,
         ...(activity ? { activity } : {}),
         preview: "",
-        runId: row.run_id,
-        createdAt: row.first_created_at,
+        runId: direct ? null : row.run_id,
+        createdAt: direct ? row.created_at : row.first_created_at,
         sidebar: {
           updatedAt: Math.max(latestUserMessageAt, times?.updatedAt ?? 0),
           latestUserMessageAt,
@@ -419,6 +651,11 @@ export const makeAssignments = Effect.gen(function* () {
         },
       };
     });
+    results.sort(
+      (left, right) =>
+        (right.sidebar?.updatedAt ?? right.createdAt) - (left.sidebar?.updatedAt ?? left.createdAt),
+    );
+    return results;
   });
   const recover = Effect.fn("OpenClawAssignments.recover")(function* (a: ActiveGateway) {
     const rows =
@@ -439,5 +676,15 @@ export const makeAssignments = Effect.gen(function* () {
       { concurrency: 2, discard: true },
     );
   });
-  return { assign, source, linkedSessions, presentChat, recover, sidebar };
+  return {
+    assign,
+    createProjectSession,
+    forkProjectSession,
+    prepareProjectSend,
+    source,
+    linkedSessions,
+    presentChat,
+    recover,
+    sidebar,
+  };
 });

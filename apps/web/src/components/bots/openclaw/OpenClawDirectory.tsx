@@ -7,6 +7,7 @@ import { Link, useMatch, useNavigate } from "@tanstack/react-router";
 import { sidebarStatusHasFlow } from "@renaissancemind/client-runtime/state/sidebar-presentation";
 import {
   openClawAllows,
+  isOpenClawProjectSessionKey,
   type EnvironmentId,
   type OpenClawDirectory,
 } from "@renaissancemind/contracts";
@@ -111,7 +112,8 @@ function OpenClawProjectRow({
   }
   const activeConversation = active ? (search?.conversation ?? agent.sessionKey) : undefined;
   const isMainActive = activeConversation === agent.sessionKey;
-  const hasSelectedChild = active && !isMainActive && !expanded;
+  const hasSelectedChild =
+    active && !isMainActive && !expanded && !isOpenClawProjectSessionKey(activeConversation ?? "");
   const indication =
     agent.status === "running"
       ? {

@@ -47,7 +47,7 @@ const channel = createChatChannelPlugin({
       blurb: "OpenClaw chat sessions and Worker discussions",
     },
     capabilities: {
-      chatTypes: ["group"],
+      chatTypes: ["direct", "group"],
       media: true,
       nativeCommands: false,
       blockStreaming: false,
@@ -225,12 +225,14 @@ async function runRoom(input, policy, assertCurrent, onProgress, onTool, abortSi
     matchedBy: "binding.account",
   };
   const senderId = "t3-collaboration";
+  const directTrusted = policy === "agent-tools";
+  const conversationKind = directTrusted ? "direct" : "group";
   const access = await runtime.channel.inbound.ingress.resolveStable({
     channelId,
     accountId: input.agentId,
     identity: { key: "t3-collaboration-sender", entryIdPrefix: "t3-entry" },
     subject: { stableId: senderId },
-    conversation: { kind: "group", id: input.roomId },
+    conversation: { kind: conversationKind, id: input.roomId },
     contextBinding: {
       agentId: route.agentId,
       sessionKey,
@@ -238,10 +240,17 @@ async function runRoom(input, policy, assertCurrent, onProgress, onTool, abortSi
       messageId: input.deliveryId,
       inboundEventKind: "user_request",
     },
-    mentionFacts: { canDetectMention: true, wasMentioned: true },
-    groupPolicy: "allowlist",
-    groupAllowFrom: [senderId],
-    policy: { activation: { requireMention: true, allowTextCommands: false } },
+    ...(directTrusted
+      ? {
+          dmPolicy: "allowlist",
+          allowFrom: [senderId],
+        }
+      : {
+          mentionFacts: { canDetectMention: true, wasMentioned: true },
+          groupPolicy: "allowlist",
+          groupAllowFrom: [senderId],
+          policy: { activation: { requireMention: true, allowTextCommands: false } },
+        }),
   });
   assertCurrent?.();
   if (access.ingress.admission !== "dispatch")
@@ -282,7 +291,7 @@ async function runRoom(input, policy, assertCurrent, onProgress, onTool, abortSi
     from: `t3:${input.roomId}`,
     sender: { id: senderId, name: "Bottega collaboration" },
     conversation: {
-      kind: "group",
+      kind: conversationKind,
       id: input.roomId,
       label: input.title,
       nativeChannelId: input.roomId,
@@ -298,7 +307,7 @@ async function runRoom(input, policy, assertCurrent, onProgress, onTool, abortSi
       commands: { authorized: false },
       mentions: { canDetectMention: true, wasMentioned: true },
     },
-    extra: { GroupSubject: input.title },
+    ...(!directTrusted && { extra: { GroupSubject: input.title } }),
   });
   const parts = [];
   const errors = [];

@@ -9,6 +9,7 @@ import {
 import {
   isOpenClawIndependentChatKey,
   openClawAgentDisplayName,
+  openClawProjectSessions,
   openClawAllows,
   privatePushBotKey,
 } from "@renaissancemind/contracts";
@@ -36,6 +37,7 @@ import { resolveShortcutCommand, shortcutLabelForCommand } from "~/keybindings";
 import { usePanelAnimationSettings, usePanelPresence } from "~/panelAnimations";
 import { RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY } from "~/rightPanelLayout";
 import { privatePushStatusQuery, privatePushSetMutedBotCommand } from "~/state/privatePush";
+import { useProjects } from "~/state/entities";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useEnvironmentQuery } from "~/state/query";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "~/state/server";
@@ -120,14 +122,25 @@ export function OpenClawWorkspace(
         })
       : null,
   );
+  const projects = useProjects();
   const currentSession = sessions.data?.sessions.find((s) => s.key === conversation);
   const sidebarTitle = sessions.data?.sidebar?.find((s) => s.key === conversation)?.title;
-  const projectSessionTitle = state?.projectSessions?.find(
+  const projectSession = openClawProjectSessions(state).find(
     (s) =>
       s.bindingId === agent.bindingId &&
       s.agentId === agent.agentId &&
       s.sessionKey === conversation,
-  )?.title;
+  );
+  const projectSessionTitle = projectSession?.title;
+  const boundProjectName =
+    projectSession?.projectTitle ||
+    (projectSession
+      ? projects.find(
+          (p) =>
+            p.id === projectSession.projectId &&
+            p.environmentId === (projectSession.projectEnvironmentId ?? env),
+        )?.title
+      : undefined);
   const isMainConversation = conversation === mainKey;
   const conversationTitle = isMainConversation
     ? gt("Main", { $context: "main OpenClaw conversation" })
@@ -278,6 +291,14 @@ export function OpenClawWorkspace(
                 <WorkspaceBreadcrumbText>{agentName}</WorkspaceBreadcrumbText>
               </Link>
             </WorkspaceBreadcrumbItem>
+            {boundProjectName && boundProjectName !== conversationTitle && (
+              <>
+                <WorkspaceBreadcrumbSeparator />
+                <WorkspaceBreadcrumbItem className="shrink">
+                  <WorkspaceBreadcrumbText>{boundProjectName}</WorkspaceBreadcrumbText>
+                </WorkspaceBreadcrumbItem>
+              </>
+            )}
             <WorkspaceBreadcrumbSeparator />
             <WorkspaceBreadcrumbItem current className="min-w-0">
               {renaming && !isMainConversation ? (

@@ -1,8 +1,10 @@
-import { newCollaborationSettings } from "@renaissancemind/client-runtime/collaboration";
 import type { CollaborationSettings } from "@renaissancemind/contracts";
 import { RoomReplyPicker } from "./RoomControls";
 import {
   collaborationRoomAvatars,
+  newCollaborationSettings,
+  projectBotSelection,
+  nativeProjectSessionInput,
   collaborationRoomRunning,
   defaultCollaborationRoomTitle,
   filterCollaborationRooms,
@@ -16,7 +18,7 @@ import type {
 } from "@renaissancemind/contracts";
 import { Link, useMatch, useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { CircleDashedIcon, MessagesSquareIcon, UsersIcon } from "lucide-react";
+import { BotIcon, CircleDashedIcon, MessagesSquareIcon, UsersIcon } from "lucide-react";
 import { useState } from "react";
 
 import { cn, randomUUID } from "~/lib/utils";
@@ -26,6 +28,7 @@ import { readLocalApi } from "~/localApi";
 import { contextMenuSourceOf } from "~/contextMenuSource";
 import { settlePromise } from "@renaissancemind/client-runtime/state/runtime";
 import { useProjects } from "~/state/entities";
+import { useEnvironments } from "~/state/environments";
 import { serverEnvironment } from "~/state/server";
 import { Badge } from "../../ui/badge";
 import { Button } from "../../ui/button";
@@ -45,13 +48,12 @@ import { useSidebarMobile } from "../../ui/sidebar";
 import { BotSelect } from "../BotSelect";
 import { BotSessionAvatars } from "../BotSessionAvatars";
 import { BotHostIcon } from "../BotHostIcon";
-import { ClawNotice, useClawMutation } from "../openclaw/shared";
+import { agentSearch, ClawNotice, useClawMutation } from "../openclaw/shared";
 import { CollaborationAgentPicker } from "./CollaborationAgentPicker";
 import {
   useAvailableCollaborationAgents,
   useChannelNotice,
   useCollaborationDirectory,
-  type AvailableCollaborationAgent,
 } from "./shared";
 
 const NO_PROJECT_VALUE = "__none__";
@@ -65,6 +67,7 @@ export function CollaborationCreateDialog(props: {
   const { env, projectId, onClose, onCreated } = props;
   const gt = useGT();
   const navigate = useNavigate();
+  const { environments } = useEnvironments();
   const projects = useProjects().filter(
     (project) => project.environmentId === env && !project.isScratch,
   );
@@ -74,9 +77,25 @@ export function CollaborationCreateDialog(props: {
   const command = useClawMutation(env, serverEnvironment.collaborationCommand);
 
   const [projectValue, setProjectValue] = useState<string>(projectId ?? NO_PROJECT_VALUE);
-  const [selectedAgents, setSelectedAgents] = useState<CollaborationAgentRef[]>([]);
-  const [selectedEntries, setSelectedEntries] = useState<AvailableCollaborationAgent[]>([]);
+  const [selection, setSelection] = useState<CollaborationAgentRef[] | null>(null);
   const [requestId, setRequestId] = useState(randomUUID);
+
+  const resolvedProjectId =
+    projectId ?? (projectValue === NO_PROJECT_VALUE ? null : (projectValue as ProjectId));
+  const selectedProject =
+    resolvedProjectId !== null
+      ? (projects.find((entry) => entry.id === resolvedProjectId) ?? null)
+      : null;
+  const { selectedAgents, selectedEntries, singleProjectBotMode, singleProjectBot, canSubmit } =
+    projectBotSelection(available, selection, resolvedProjectId);
+  const unavailable = !canSubmit || (singleProjectBotMode && !selectedProject);
+  const directEnv = singleProjectBot?.environmentId ?? env;
+  const createDirect = useClawMutation(directEnv, serverEnvironment.openClawOperate, {
+    kind: "create",
+  });
+  const activeMutation = singleProjectBotMode ? createDirect : command;
+  const projectHostLabel =
+    environments.find((entry) => entry.environmentId === env)?.label?.trim() || undefined;
 
   const [customSettings, setCustomSettings] = useState<CollaborationSettings | null>(null);
   const settings = newCollaborationSettings(selectedAgents, customSettings);
@@ -94,12 +113,14 @@ export function CollaborationCreateDialog(props: {
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open && !command.busy) onClose();
+        if (!open && !activeMutation.busy) onClose();
       }}
     >
       <DialogPopup>
         <DialogHeader>
-          <DialogTitle>{gt("New bot room")}</DialogTitle>
+          <DialogTitle>
+            {singleProjectBotMode ? gt("New bot session") : gt("New bot room")}
+          </DialogTitle>
         </DialogHeader>
         {available.length === 0 ? (
           <>
@@ -107,10 +128,10 @@ export function CollaborationCreateDialog(props: {
               <CollaborationAgentPicker
                 env={env}
                 selected={selectedAgents}
-                disabled={command.busy || !command.allowed}
+                disabled={activeMutation.busy}
                 onChange={() => undefined}
               />
-              <ClawNotice message={command.error} />
+              <ClawNotice message={activeMutation.error} />
             </DialogPanel>
             <DialogFooter>
               <Button type="button" variant="ghost" onClick={onClose}>
@@ -123,16 +144,42 @@ export function CollaborationCreateDialog(props: {
             className="grid gap-3.5"
             onSubmit={(event) => {
               event.preventDefault();
-              if (selectedAgents.length === 0 || !effectiveTitle) return;
+              if (unavailable) return;
+              if (singleProjectBot && selectedProject) {
+                void createDirect.submit(
+                  nativeProjectSessionInput(
+                    singleProjectBot,
+                    requestId,
+                    selectedProject,
+                    projectHostLabel,
+                  ),
+                  (receipt) => {
+                    onClose();
+                    void navigate({
+                      to: "/bots",
+                      search: agentSearch(
+                        {
+                          env: singleProjectBot.environmentId,
+                          agent: {
+                            bindingId: singleProjectBot.bindingId,
+                            agentId: singleProjectBot.agentId,
+                          },
+                        },
+                        receipt.sessionKey,
+                      ),
+                    });
+                  },
+                );
+                return;
+              }
+              if (!effectiveTitle) return;
               void command.submit(
                 {
                   kind: "create",
                   requestId,
                   title: effectiveTitle,
                   autoTitle: true,
-                  projectId:
-                    projectId ??
-                    (projectValue === NO_PROJECT_VALUE ? null : (projectValue as ProjectId)),
+                  projectId: resolvedProjectId,
                   agents: selectedAgents,
                   ...(directory.data?.roomControls && { settings }),
                 },
@@ -148,10 +195,9 @@ export function CollaborationCreateDialog(props: {
               <CollaborationAgentPicker
                 env={env}
                 selected={selectedAgents}
-                disabled={command.busy || !command.allowed}
-                onChange={(next, entries) => {
-                  setSelectedAgents(next);
-                  setSelectedEntries(entries);
+                disabled={activeMutation.busy}
+                onChange={(next) => {
+                  setSelection(next);
                   setRequestId(randomUUID());
                 }}
               />
@@ -190,25 +236,34 @@ export function CollaborationCreateDialog(props: {
               )}
               <ClawNotice
                 message={
-                  command.error ||
-                  (selectedAgents.some((agent) => agent.environmentId === env)
+                  activeMutation.error ||
+                  (!singleProjectBotMode &&
+                  selectedAgents.some((agent) => agent.environmentId === env)
                     ? channelNotice
                     : null)
                 }
               />
             </DialogPanel>
             <DialogFooter>
-              <Button type="button" variant="ghost" disabled={command.busy} onClick={onClose}>
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={activeMutation.busy}
+                onClick={onClose}
+              >
                 {gt("Cancel")}
               </Button>
               <Button
                 type="submit"
                 disabled={
-                  !command.allowed || !command.online || command.busy || selectedAgents.length === 0
+                  !activeMutation.allowed ||
+                  !activeMutation.online ||
+                  activeMutation.busy ||
+                  unavailable
                 }
               >
-                <MessagesSquareIcon />
-                {gt("Create room")}
+                {singleProjectBotMode ? <BotIcon /> : <MessagesSquareIcon />}
+                {singleProjectBotMode ? gt("Start bot session") : gt("Create room")}
               </Button>
             </DialogFooter>
           </form>

@@ -4,7 +4,7 @@ import {
   openClawAgentExpanded,
   openClawDirectoryRows,
 } from "@renaissancemind/client-runtime/openClawChat";
-import type { EnvironmentId } from "@renaissancemind/contracts";
+import { isOpenClawProjectSessionKey, type EnvironmentId } from "@renaissancemind/contracts";
 import { useGT } from "gt-react-native";
 import { OpenClawDirectoryAvatar } from "./OpenClawDirectoryAvatar";
 import { BotHostIcon } from "../BotHostIcon";
@@ -84,7 +84,9 @@ function CompactAgentRow({
   });
   const isMainSelected =
     selected && (selectedSession === undefined || selectedSession === agent.sessionKey);
-  const rowSelected = isMainSelected || (!expanded && selected);
+  const rowSelected =
+    isMainSelected ||
+    (!expanded && selected && !isOpenClawProjectSessionKey(selectedSession ?? ""));
   const { rowAppearance } = useThreadListV2RowAppearance(drawer, rowSelected);
   const iconTint = drawer ? "accent-drawer-foreground-muted" : "accent-foreground-muted";
   return (

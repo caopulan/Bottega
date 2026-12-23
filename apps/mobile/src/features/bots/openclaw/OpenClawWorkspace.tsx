@@ -1,4 +1,4 @@
-import { privatePushBotKey } from "@renaissancemind/contracts";
+import { openClawProjectSessions, privatePushBotKey } from "@renaissancemind/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { privatePushStatusQuery, privatePushSetMutedBotCommand } from "../../private-push/state";
@@ -509,6 +509,15 @@ function OpenClawWorkspace({ route }: StaticScreenProps<WorkspaceParams>) {
   const go = useOpenClawNavigation(env);
   const sessionKey = p.view === "chat" ? p.sessionKey : mainKey;
   const projectName = agent ? openClawAgentDisplayName(agent) : "OpenClaw";
+  const currentProjectSession =
+    p.view === "chat"
+      ? openClawProjectSessions(directory).find(
+          (entry) =>
+            entry.bindingId === p.bindingId &&
+            entry.agentId === p.agentId &&
+            entry.sessionKey === sessionKey,
+        )
+      : undefined;
   const linkedChat = p.view === "chat" && !p.title && p.sessionKey !== mainKey ? p : null;
   const titles = useEnvironmentQuery(
     linkedChat && mainKey && !notice && isOpenClawIndependentChatKey(linkedChat.sessionKey)
@@ -525,17 +534,15 @@ function OpenClawWorkspace({ route }: StaticScreenProps<WorkspaceParams>) {
   const linkedTitle =
     linkedChat &&
     (titles.data?.sidebar?.find((entry) => entry.key === sessionKey)?.title ||
-      directory?.projectSessions?.find(
-        (entry) =>
-          entry.bindingId === linkedChat.bindingId &&
-          entry.agentId === linkedChat.agentId &&
-          entry.sessionKey === sessionKey,
-      )?.title ||
       titles.data?.sessions.find((entry) => entry.key === sessionKey)?.title);
   const chatTitle =
     p.view !== "chat" || p.sessionKey === mainKey
       ? gt("Main", { $context: "main OpenClaw conversation" })
-      : p.title || linkedTitle || gt("Chat");
+      : currentProjectSession?.title || p.title || linkedTitle || gt("Chat");
+  const headerSubtitle =
+    currentProjectSession?.projectTitle && currentProjectSession.projectTitle !== chatTitle
+      ? `${projectName} · ${currentProjectSession.projectTitle}`
+      : projectName;
   const requestedPanel = isAgentChat
     ? (p.panel ?? (p.view === "sessions" ? "sessions" : undefined))
     : undefined;
@@ -604,7 +611,10 @@ function OpenClawWorkspace({ route }: StaticScreenProps<WorkspaceParams>) {
   if (p.view === "new-room") {
     return (
       <View className="flex-1 bg-screen">
-        <AppBar title={gt("New bot room")} onBack={() => nav.goBack()} />
+        <AppBar
+          title={p.projectId ? gt("New bot session") : gt("New bot room")}
+          onBack={() => nav.goBack()}
+        />
         <ScreenScrollView
           automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
           keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
@@ -653,13 +663,13 @@ function OpenClawWorkspace({ route }: StaticScreenProps<WorkspaceParams>) {
                 </AppText>
                 <HeaderStatusSubtitle
                   connection={operateCommand.connection}
-                  contextSubtitle={projectName}
+                  contextSubtitle={headerSubtitle}
                   syncing={operateCommand.online && q.isPending && !directory}
                 />
               </View>
             </Pressable>
           }
-          subtitle={projectName}
+          subtitle={headerSubtitle}
           actions={[
             ...(isAgentChat && sessionKey
               ? [

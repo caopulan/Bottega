@@ -321,7 +321,7 @@ describe("sidebar project folder new thread", () => {
     expect(startThread).toHaveBeenCalledExactlyOnceWith(dev1ProjectRef);
 
     await userEvent.click(screen.getByRole("button", { name: "New session in acme/demo-repo" }));
-    await userEvent.click(page.getByRole("menuitem", { name: "New bot room" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "New bot session" }));
 
     expect(screen.router?.state.location.pathname).toBe("/bots");
     expect(screen.router?.state.location.search).toMatchObject({

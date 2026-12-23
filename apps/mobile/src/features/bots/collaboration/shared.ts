@@ -25,6 +25,7 @@ export interface MobileAvailableCollaborationAgent {
   readonly label: string;
   readonly hostLabel?: string | undefined;
   readonly ready: boolean;
+  readonly nativeProjectSessions: boolean;
   readonly avatar?: OpenClawAgentAvatar | undefined;
   readonly sessionKey: string | null;
 }
@@ -63,6 +64,7 @@ const availableAgentsByHosts = Atom.family((serializedIds: string) => {
           name,
           label: duplicateNames.has(name) ? `${name} (${item.id})` : name,
           ready,
+          nativeProjectSessions: directory.nativeProjectSessions !== undefined,
         };
       });
     }),

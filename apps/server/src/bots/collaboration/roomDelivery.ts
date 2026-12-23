@@ -79,15 +79,29 @@ export function prepareRoomDelivery(input: {
   quote?: CollaborationMessage;
   history: readonly CollaborationMessage[];
   environmentId: EnvironmentId;
+  hostLabel?: string | null | undefined;
   projectTitle?: string;
+  projectWorkspacePath?: string | null | undefined;
   agentTools?: boolean;
   lastSeenOrdinal?: number;
   workerBriefing?: WorkerBriefing;
 }): RoomDeliveryInput {
-  const { room, recipient, source, history, environmentId, projectTitle, workerBriefing } = input;
+  const {
+    room,
+    recipient,
+    source,
+    history,
+    environmentId,
+    hostLabel,
+    projectTitle,
+    projectWorkspacePath,
+    workerBriefing,
+  } = input;
   const workerLinked = room.workerThreadId !== null;
-  const agentTools = input.agentTools ?? recipient.agent.environmentId === environmentId;
+  const isLocalRecipient = recipient.agent.environmentId === environmentId;
+  const agentTools = input.agentTools ?? isLocalRecipient;
   const projectName = projectTitle?.slice(0, 200);
+  const workspacePath = (workerBriefing?.workspacePath ?? projectWorkspacePath)?.trim() || null;
   const seenOrdinal =
     input.lastSeenOrdinal ??
     (recipient.sessionKey !== null || recipient.sessionId !== null
@@ -141,7 +155,10 @@ export function prepareRoomDelivery(input: {
     workerLinked ? "Related session:" : "Bottega context:",
     ...(room.projectId && projectName ? [`Bottega project: ${projectName}`] : []),
     ...(room.projectId ? [`Bottega project ID: ${room.projectId}`] : []),
-    `Bottega environment ID: ${environmentId}`,
+    `Bottega environment ID: ${environmentId}${hostLabel ? ` (${hostLabel.slice(0, 120)})` : ""}`,
+    ...(!workerBriefing?.workspacePath && workspacePath
+      ? [`Project workspace path: ${workspacePath.slice(0, 400)}`]
+      : []),
     ...(room.workerThreadId ? [`Bottega thread ID: ${room.workerThreadId}`] : []),
     ...(workerBriefing
       ? [
@@ -258,5 +275,13 @@ export function prepareRoomDelivery(input: {
     text,
     workerLinked,
   };
-  return agentTools ? { ...base, policy: "agent-tools" } : { ...base, policy: "text-only" };
+  return agentTools
+    ? {
+        ...base,
+        policy: "agent-tools",
+        ...(isLocalRecipient && firstTurn && workspacePath && workspacePath.length <= 4096
+          ? { cwd: workspacePath }
+          : {}),
+      }
+    : { ...base, policy: "text-only" };
 }

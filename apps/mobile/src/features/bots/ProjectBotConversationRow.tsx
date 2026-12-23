@@ -183,7 +183,8 @@ function ProjectBotSessionRow({
   const m = useMessages();
   const { width } = useWindowDimensions();
   const navigation = useNavigation();
-  const go = useOpenClawNavigation(item.environmentId);
+  const commandEnv = row.kind === "room" ? row.environmentId : row.session.environmentId;
+  const go = useOpenClawNavigation(commandEnv);
   const dormant = useSwipeRowDormant(item.key);
   const { theme, rowAppearance: appearance } = useThreadListV2RowAppearance(
     pane === "sidebar",
@@ -194,8 +195,8 @@ function ProjectBotSessionRow({
   const roomCommand = serverEnvironment.collaborationCommand;
   const allowed = useAtomValue(
     row.kind === "room"
-      ? roomCommand.permissionAtom(item.environmentId)
-      : directCommand.permissionAtom(item.environmentId),
+      ? roomCommand.permissionAtom(commandEnv)
+      : directCommand.permissionAtom(commandEnv),
   );
   const settleDirect = useAtomCommand(directCommand);
   const runOperateDirect = useAtomCommand(operateDirect);
@@ -211,11 +212,11 @@ function ProjectBotSessionRow({
     const result =
       row.kind === "room"
         ? await settleRoom({
-            environmentId: row.environmentId,
+            environmentId: commandEnv,
             input: { kind: "settle", roomId: row.room.id, settled: !settled },
           })
         : await settleDirect({
-            environmentId: row.environmentId,
+            environmentId: commandEnv,
             input: {
               bindingId: row.session.bindingId,
               agentId: row.session.agentId,
@@ -233,7 +234,7 @@ function ProjectBotSessionRow({
       current?.name !== "OpenClawWorkspace" ||
       !current.params ||
       !("environmentId" in current.params) ||
-      current.params.environmentId !== row.environmentId
+      current.params.environmentId !== commandEnv
     )
       return;
     const matches =
@@ -252,11 +253,11 @@ function ProjectBotSessionRow({
     const command =
       row.kind === "room"
         ? settleRoom({
-            environmentId: row.environmentId,
+            environmentId: commandEnv,
             input: { kind: "regenerateTitle", roomId: row.room.id },
           })
         : runOperateDirect({
-            environmentId: row.environmentId,
+            environmentId: commandEnv,
             input: {
               kind: "regenerateTitle",
               bindingId: row.session.bindingId,

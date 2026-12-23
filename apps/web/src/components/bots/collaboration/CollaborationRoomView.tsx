@@ -782,22 +782,6 @@ function CollaborationRoomConversation(props: {
             <ClawNotice
               message={live.error || (!shown && live.isPending ? gt("Loading…") : null)}
             />
-            {shown &&
-              shown.messages.length === 0 &&
-              shown.proposals.length === 0 &&
-              !roomWorking &&
-              !live.error && (
-                <ClawNotice
-                  message={
-                    room?.workerThreadId
-                      ? gt(
-                          "No messages yet. Worker results and proposed instructions will appear here.",
-                        )
-                      : gt("No messages yet. Mention a bot or send a message to begin.")
-                  }
-                />
-              )}
-
             {groups.map((part, index) => {
               if (part.kind === "proposal") {
                 return (
@@ -886,15 +870,20 @@ function CollaborationRoomConversation(props: {
               );
             })}
 
-            {shown && shown.messages.length === 0 && !shown.liveReplies?.length && (
-              <p className="py-6 text-center text-xs text-muted-foreground">
-                {room?.workerThreadId
-                  ? gt(
-                      "No messages yet. Worker results and proposed instructions will appear here.",
-                    )
-                  : gt("No messages yet. Mention a bot or send a message to begin.")}
-              </p>
-            )}
+            {shown &&
+              shown.messages.length === 0 &&
+              shown.proposals.length === 0 &&
+              !shown.liveReplies?.length &&
+              !roomWorking &&
+              !live.error && (
+                <p className="py-6 text-center text-xs text-muted-foreground">
+                  {room?.workerThreadId
+                    ? gt(
+                        "No messages yet. Worker results and proposed instructions will appear here.",
+                      )
+                    : gt("No messages yet. Mention a bot or send a message to begin.")}
+                </p>
+              )}
           </div>
         </div>
         {scroll.showScrollToEnd ? (

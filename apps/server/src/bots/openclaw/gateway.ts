@@ -1,6 +1,7 @@
 import type { DeviceIdentity, GatewayClient, GatewayClientOptions } from "@openclaw/gateway-client";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- The Gateway SDK signs device challenges synchronously with an Ed25519 PEM key.
 import * as NodeCrypto from "node:crypto";
+import { normalizeHostname } from "@renaissancemind/shared/hostClassification";
 import {
   OpenClawError,
   OpenClawPanelMethod,
@@ -33,9 +34,22 @@ export const DeviceToken = Schema.Struct({
 });
 export type DeviceToken = typeof DeviceToken.Type;
 
-export function isLoopbackGateway(raw: string) {
+function isLoopbackGateway(raw: string) {
   const { hostname } = new URL(raw);
   return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
+}
+
+export function isLocalHostGateway(
+  raw: string,
+  localHostname: string,
+  magicDnsName?: string | null,
+) {
+  if (isLoopbackGateway(raw)) return true;
+  const host = normalizeHostname(new URL(raw).hostname);
+  const local = normalizeHostname(localHostname);
+  if (magicDnsName && host === normalizeHostname(magicDnsName)) return true;
+  if (!local || !host) return false;
+  return host === local || host === `${local.split(".")[0]}.local`;
 }
 
 function endpoint(value: string, consolePage: boolean) {
@@ -178,6 +192,7 @@ export async function connectGateway(
   saved: DeviceToken | null,
   saveToken: (token: DeviceToken | null) => Promise<void>,
   publish: (event: GatewayEvent) => void,
+  local = isLoopbackGateway(binding.url),
 ) {
   // Loading the protocol validators is only necessary for an environment with a bound Gateway.
   const { GatewayClient, GatewaySessionMessageSubscriptionCoordinator } =
@@ -337,6 +352,7 @@ export async function connectGateway(
   client.start();
   return {
     binding,
+    local,
     supports(method: string) {
       return state === "ready" && methods.has(method);
     },
@@ -440,7 +456,21 @@ export async function connectGateway(
         throw new OpenClawError({ reason: state === "pairing" ? "pairing" : "disconnected" });
       if (!canRequestGatewayMethod(methods, method))
         throw new OpenClawError({ reason: "unsupported" });
-      return client.request<unknown>(method, params, options).catch((cause) => {
+      const request = client.request<unknown>(method, params, options);
+      // OpenClaw recognizes localized stop phrases before admitting a chat turn.
+      const response =
+        method === "chat.send" && params.workContext
+          ? request.catch((cause: unknown) => {
+              if (
+                !(cause instanceof Error) ||
+                !/working context is only supported for ordinary chat messages/i.test(cause.message)
+              )
+                throw cause;
+              const { workContext: _context, ...command } = params;
+              return client.request<unknown>(method, command, options);
+            })
+          : request;
+      return response.catch((cause) => {
         if (
           method === "sessions.compact" &&
           typeof params.expectedSessionId === "string" &&

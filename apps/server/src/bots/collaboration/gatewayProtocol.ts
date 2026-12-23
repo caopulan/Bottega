@@ -35,19 +35,21 @@ export const DiscussionInput = Schema.Struct({
   ),
 });
 export type DiscussionInput = typeof DiscussionInput.Type;
-export const AgentRoomInput = Schema.Struct({
+const ToolDiscussion = Schema.Struct({
   ...DiscussionInput.fields,
   policy: Schema.Literal("agent-tools"),
 });
+export const AgentRoomInput = Schema.Struct({
+  ...ToolDiscussion.fields,
+  cwd: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(4096))),
+});
 export type AgentRoomInput = typeof AgentRoomInput.Type;
 // A delivery already admitted by an older server must retain its text-only policy on retry.
-export const RoomDeliveryInput = Schema.Union([
-  AgentRoomInput,
-  Schema.Struct({
-    ...DiscussionInput.fields,
-    policy: Schema.optionalKey(Schema.Literal("text-only")),
-  }),
-]);
+const TextDiscussion = Schema.Struct({
+  ...DiscussionInput.fields,
+  policy: Schema.optionalKey(Schema.Literal("text-only")),
+});
+export const RoomDeliveryInput = Schema.Union([AgentRoomInput, TextDiscussion]);
 export type RoomDeliveryInput = typeof RoomDeliveryInput.Type;
 export const DiscussionResult = Schema.Struct({
   stopped: Schema.optionalKey(Schema.Boolean),
@@ -82,7 +84,7 @@ export const DiscussionPeerRoster = Schema.Struct({
 });
 export const DiscussionPeerInput = Schema.Struct({
   bindingId: Schema.String,
-  discussion: RoomDeliveryInput,
+  discussion: Schema.Union([ToolDiscussion, TextDiscussion]),
 });
 
 export const DiscussionProgressTarget = Schema.Struct({

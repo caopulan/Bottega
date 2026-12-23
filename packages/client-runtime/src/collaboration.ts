@@ -7,6 +7,7 @@ import {
   collaborationRecipients,
   defaultCollaborationSettings,
   openClawAgentDisplayName,
+  openClawProjectSessions,
 } from "@renaissancemind/contracts";
 import type {
   ChatAttachment,
@@ -45,6 +46,63 @@ export const MAX_COLLABORATION_MEMBERS = 16;
 
 export function collaborationAgentKey(agent: CollaborationAgentRef): string {
   return JSON.stringify([agent.environmentId, agent.bindingId, agent.agentId]);
+}
+
+export function projectBotSelection<
+  T extends {
+    readonly agent: CollaborationAgentRef;
+    readonly key: string;
+    readonly nativeProjectSessions: boolean;
+    readonly ready: boolean;
+  },
+>(
+  available: readonly T[],
+  selection: readonly CollaborationAgentRef[] | null,
+  projectId: ProjectId | null,
+) {
+  const selectedAgents =
+    selection ?? (available.length === 1 ? available.map((item) => item.agent) : []);
+  const keys = new Set(selectedAgents.map(collaborationAgentKey));
+  const selectedEntries = available.filter((entry) => keys.has(entry.key));
+  const singleProjectBotMode =
+    projectId !== null &&
+    selectedAgents.length <= 1 &&
+    (selectedAgents.length === 0 || selectedEntries[0]?.nativeProjectSessions === true);
+  const singleProjectBot = singleProjectBotMode ? (selectedEntries[0]?.agent ?? null) : null;
+  const canSubmit =
+    selectedAgents.length > 0 &&
+    selectedEntries.length === selectedAgents.length &&
+    (!singleProjectBotMode || selectedEntries[0]?.ready === true);
+  return { selectedAgents, selectedEntries, singleProjectBotMode, singleProjectBot, canSubmit };
+}
+
+export function nativeProjectSessionInput(
+  bot: CollaborationAgentRef,
+  requestId: string,
+  project: {
+    readonly id: ProjectId;
+    readonly title: string;
+    readonly workspaceRoot: string;
+    readonly environmentId: EnvironmentId;
+  },
+  hostLabel?: string,
+) {
+  const remote = bot.environmentId !== project.environmentId;
+  return {
+    kind: "create" as const,
+    bindingId: bot.bindingId,
+    agentId: bot.agentId,
+    requestId,
+    project: {
+      projectId: project.id,
+      environmentId: project.environmentId,
+      ...(remote && {
+        title: project.title.slice(0, 200),
+        workspaceRoot: project.workspaceRoot,
+        ...(hostLabel && { hostLabel: hostLabel.slice(0, 200) }),
+      }),
+    },
+  };
 }
 
 export function newCollaborationSettings(
@@ -290,7 +348,7 @@ export function projectBotConversationsFromDirectories(
   const rooms: ScopedCollaborationRoom[] = [];
   for (const { environmentId, claw, collaboration } of sources) {
     const agents = new Map(claw?.agents.map((agent) => [agent.id, agent]));
-    for (const session of claw?.projectSessions ?? []) {
+    for (const session of openClawProjectSessions(claw)) {
       const agent = session.bindingId === claw?.bindingId ? agents.get(session.agentId) : undefined;
       sessions.push({
         ...session,
@@ -380,7 +438,7 @@ export function projectSidebarBotSessions(data: ProjectBotConversationData): Sid
       kind: "openclaw",
       id: session.id,
       key: projectBotSessionKey(session),
-      environmentId: session.environmentId,
+      environmentId: session.projectEnvironmentId ?? session.environmentId,
       projectId: session.projectId,
       title: session.title,
       agentLabel: agentName,
@@ -510,9 +568,12 @@ function openClawProjectSessionRunning(session: OpenClawProjectSession): boolean
 export function linkedBotRunningThreadKeys(data: ProjectBotConversationData): ReadonlySet<string> {
   const keys = new Set<string>();
   for (const session of data.sessions) {
-    if (openClawProjectSessionRunning(session)) {
+    if (session.sourceThreadId && openClawProjectSessionRunning(session)) {
       keys.add(
-        scopedThreadKey({ environmentId: session.environmentId, threadId: session.sourceThreadId }),
+        scopedThreadKey({
+          environmentId: session.projectEnvironmentId ?? session.environmentId,
+          threadId: session.sourceThreadId,
+        }),
       );
     }
   }

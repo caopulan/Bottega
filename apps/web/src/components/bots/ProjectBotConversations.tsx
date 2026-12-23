@@ -179,7 +179,7 @@ export function projectBotRowSearch(row: SidebarBotSession) {
     ? { env: row.environmentId, room: row.room.id }
     : agentSearch(
         {
-          env: row.environmentId,
+          env: row.session.environmentId,
           agent: { bindingId: row.session.bindingId, agentId: row.session.agentId },
         },
         row.session.sessionKey,
@@ -198,14 +198,12 @@ export function projectBotRowMatches(
       }
     | undefined,
 ): boolean {
-  return (
-    search?.env === row.environmentId &&
-    (row.kind === "room"
-      ? search.room === row.room.id
-      : search.claw === row.session.bindingId &&
+  return row.kind === "room"
+    ? search?.env === row.environmentId && search.room === row.room.id
+    : search?.env === row.session.environmentId &&
+        search.claw === row.session.bindingId &&
         search.agent === row.session.agentId &&
-        search.conversation === row.session.sessionKey)
-  );
+        search.conversation === row.session.sessionKey;
 }
 
 export function ProjectBotConversationRow({
@@ -242,10 +240,11 @@ export function ProjectBotConversationRow({
   const directCommand = serverEnvironment.openClawProjectSessionSettle;
   const operateDirect = serverEnvironment.openClawOperate;
   const roomCommand = serverEnvironment.collaborationCommand;
+  const commandEnv = row.kind === "room" ? row.environmentId : row.session.environmentId;
   const allowed = useAtomValue(
     row.kind === "room"
-      ? roomCommand.permissionAtom(row.environmentId)
-      : directCommand.permissionAtom(row.environmentId),
+      ? roomCommand.permissionAtom(commandEnv)
+      : directCommand.permissionAtom(commandEnv),
   );
   const settleDirect = useAtomCommand(directCommand);
   const runOperateDirect = useAtomCommand(operateDirect);
@@ -268,11 +267,11 @@ export function ProjectBotConversationRow({
     const result =
       row.kind === "room"
         ? await settleRoom({
-            environmentId: row.environmentId,
+            environmentId: commandEnv,
             input: { kind: "settle", roomId: row.room.id, settled: !settled },
           })
         : await settleDirect({
-            environmentId: row.environmentId,
+            environmentId: commandEnv,
             input: {
               bindingId: row.session.bindingId,
               agentId: row.session.agentId,
@@ -470,11 +469,11 @@ export function ProjectBotConversationRow({
             const command =
               row.kind === "room"
                 ? settleRoom({
-                    environmentId: row.environmentId,
+                    environmentId: commandEnv,
                     input: { kind: "regenerateTitle", roomId: row.room.id },
                   })
                 : runOperateDirect({
-                    environmentId: row.environmentId,
+                    environmentId: commandEnv,
                     input: {
                       kind: "regenerateTitle",
                       bindingId: row.session.bindingId,

@@ -1,3 +1,4 @@
+import { StackActions, useNavigation } from "@react-navigation/native";
 import { useGT, useMessages } from "gt-react-native";
 import { useActiveNewTask } from "../../state/active-new-task";
 import { ThreadUndoNotice } from "../home/ThreadUndoNotice";
@@ -60,6 +61,7 @@ import {
   type HomeProjectScope,
   sortHomeProjectScopes,
 } from "../home/homeThreadList";
+import { readEnvironmentScope } from "../../state/session";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { connectedEnvironmentIdsAtom } from "../../state/presentation";
 import { getProjectScopeSelectionTarget } from "./new-task-project-selection";
@@ -96,7 +98,7 @@ import {
   useProjectBotConversations,
   useSelectedProjectBotKey,
 } from "../bots/useProjectBotConversations";
-import { offersOpenClawBots } from "@renaissancemind/contracts";
+import { offersOpenClawBots, AuthOrchestrationOperateScope } from "@renaissancemind/contracts";
 import { linkedBotRunningThreadKeys } from "@renaissancemind/client-runtime/collaboration";
 import { HomeProjectFolderRow, HomeProjectHistoryRow } from "../home/HomeProjectFolderRow";
 import {
@@ -156,6 +158,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
 
   const insets = useSafeAreaInsets();
   const { fabClearance, fabSize } = useAndroidControlSizing();
+  const navigation = useNavigation();
   const projects = useProjects();
   const serverConfigs = useServerConfigs();
   const botConversations = useProjectBotConversations(
@@ -540,13 +543,33 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     }
     return homeSidebarItemsAreEqual(previous, item);
   };
-  const handleNewThreadInProjectFolder = (scope: HomeProjectScope) => {
-    const target = getProjectScopeSelectionTarget(
+  const resolveProjectFolderTarget = (scope: HomeProjectScope) =>
+    getProjectScopeSelectionTarget(
       scope,
       options.selectedEnvironmentId,
       appAtomRegistry.get(connectedEnvironmentIdsAtom),
     );
-    props.onNewThreadInProject(target);
+  const canCreateBotChatInProjectFolder = (scope: HomeProjectScope) => {
+    const target = resolveProjectFolderTarget(scope);
+    const config = serverConfigs.get(target.environmentId);
+    return (
+      offersOpenClawBots(config) &&
+      config?.openClawCollaboration === true &&
+      readEnvironmentScope(target.environmentId, AuthOrchestrationOperateScope)
+    );
+  };
+  const handleNewThreadInProjectFolder = (scope: HomeProjectScope) => {
+    props.onNewThreadInProject(resolveProjectFolderTarget(scope));
+  };
+  const handleNewBotChatInProjectFolder = (scope: HomeProjectScope) => {
+    const target = resolveProjectFolderTarget(scope);
+    navigation.dispatch(
+      StackActions.push("OpenClawWorkspace", {
+        environmentId: target.environmentId,
+        view: "new-room",
+        projectId: target.id,
+      }),
+    );
   };
   const renderListItem = ({ item }: { readonly item: SidebarListItem }) => {
     switch (item.type) {
@@ -566,6 +589,8 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             pane="sidebar"
             onToggle={toggleProjectFolder}
             onNewThread={handleNewThreadInProjectFolder}
+            canCreateBotChat={canCreateBotChatInProjectFolder(item.project)}
+            onNewBotChat={handleNewBotChatInProjectFolder}
           />
         );
       case "v2-bot-session":

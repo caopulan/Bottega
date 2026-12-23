@@ -26,6 +26,7 @@ import {
   filterCollaborationRooms,
   findWorkerCollaborationRoom,
   linkedBotConversationRunning,
+  linkedBotRunningThreadKeys,
   loadCollaborationEarlierHistory,
   loadCollaborationHistoryUntilMessage,
   mergeCollaborationMessages,
@@ -34,6 +35,9 @@ import {
   prependCollaborationHistoryPage,
   presentCollaborationRoom,
   projectBotConversationsFromDirectories,
+  projectBotSelection,
+  collaborationAgentKey,
+  nativeProjectSessionInput,
   projectSidebarBotSessions,
   resolveCollaborationMentions,
   roomMemberModeOptions,
@@ -654,5 +658,95 @@ describe("collaboration client helpers", () => {
     expect(collaborationMemberRoleBadge(badgeRoom, security, roleLabels)).toBe("Follow");
     expect(collaborationMemberRoleBadge(badgeRoom, silent, roleLabels)).toBe("Mention only");
     expect(collaborationMemberRoleBadge(badgeRoom, paused, roleLabels)).toBeUndefined();
+  });
+
+  it("routes a single project bot natively only on capable hosts and keeps explicit deselection", () => {
+    const agent = member("planner", "Planner").agent;
+    const first = {
+      agent,
+      key: collaborationAgentKey(agent),
+      nativeProjectSessions: true,
+      ready: true,
+    };
+    const other = { ...agent, environmentId: EnvironmentId.make("other") };
+    const second = { ...first, agent: other, key: collaborationAgentKey(other) };
+    expect(projectBotSelection([first], null, projectA).singleProjectBot).toEqual(agent);
+    expect(projectBotSelection([first], [], projectA).canSubmit).toBe(false);
+    expect(projectBotSelection([first], [other], projectA).canSubmit).toBe(false);
+    expect(projectBotSelection([first], null, null).singleProjectBotMode).toBe(false);
+    expect(
+      projectBotSelection([{ ...first, nativeProjectSessions: false }], null, projectA)
+        .singleProjectBotMode,
+    ).toBe(false);
+    expect(
+      projectBotSelection([first, second], [agent, other], projectA).singleProjectBotMode,
+    ).toBe(false);
+    const project = {
+      id: projectA,
+      environmentId: env,
+      title: "Atlas",
+      workspaceRoot: "/home/user/atlas",
+    };
+    expect(nativeProjectSessionInput(agent, "one", project).project).toEqual({
+      projectId: projectA,
+      environmentId: env,
+    });
+    expect(nativeProjectSessionInput(other, "two", project, "Builder").project).toMatchObject({
+      projectId: projectA,
+      environmentId: env,
+      hostLabel: "Builder",
+      workspaceRoot: "/home/user/atlas",
+    });
+  });
+
+  it("places cross-environment native project sessions under the project host folder while keeping Gateway routing", () => {
+    const gatewayEnv = EnvironmentId.make("env-m1");
+    const projectEnv = EnvironmentId.make("env-m4");
+    const crossDeviceSession: OpenClawProjectSession = {
+      id: "proj-sess-1",
+      bindingId: "gw-m1",
+      agentId: "architect",
+      sessionKey: "agent:architect:t3-project-" + "a".repeat(64),
+      sessionId: "sid-1",
+      projectId: projectA,
+      projectEnvironmentId: projectEnv,
+      projectTitle: "M4 App",
+      sourceThreadId: null,
+      title: "M4 App architecture",
+      status: "running",
+      preview: "",
+      runId: null,
+      createdAt: 100,
+    };
+    const data = projectBotConversationsFromDirectories([
+      {
+        environmentId: gatewayEnv,
+        claw: {
+          state: "ready",
+          auth: "token",
+          bindingId: "gw-m1",
+          url: "ws://127.0.0.1:18789",
+          consoleUrl: null,
+          publicConsoleUrl: null,
+          detail: null,
+          scopes: ["operator.read", "operator.write"],
+          agents: [{ id: "architect", name: "Architect" }],
+          nativeProjectSessions: [crossDeviceSession],
+        },
+        collaboration: undefined,
+      },
+    ]);
+    const rows = projectSidebarBotSessions(data);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      kind: "openclaw",
+      environmentId: projectEnv,
+      projectId: projectA,
+      title: "M4 App architecture",
+    });
+    if (rows[0]?.kind === "openclaw") {
+      expect(rows[0].session.environmentId).toBe(gatewayEnv);
+    }
+    expect(linkedBotRunningThreadKeys(data).size).toBe(0);
   });
 });

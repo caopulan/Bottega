@@ -2185,22 +2185,32 @@ function OpenCommandPaletteDialog(props: {
     }
   }
   if (openClawBotEnvId) {
+    const contextualBotProject =
+      contextualProjectRef &&
+      botPalette.hosts.some(
+        (host) => host.canRoom && host.env === contextualProjectRef.environmentId,
+      )
+        ? contextualProjectRef
+        : undefined;
     actionItems.push({
       kind: "action",
       value: "action:new-bot-chat",
-      searchTerms: ["bot", "bots", "chat", "room", "openclaw", "collaborate"],
-      title: gt("New bot room"),
+      searchTerms: ["bot", "bots", "chat", "session", "room", "openclaw", "collaborate"],
+      title: contextualBotProject ? gt("New bot session") : gt("New bot room"),
       icon: <MessageSquareIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         await navigate({
           to: "/bots",
-          search: {
-            env: openClawBotEnvId,
-            view: "new-room",
-            ...(contextualProjectRef && contextualProjectRef.environmentId === openClawBotEnvId
-              ? { project: contextualProjectRef.projectId }
-              : {}),
-          },
+          search: contextualBotProject
+            ? {
+                env: contextualBotProject.environmentId,
+                view: "new-room",
+                project: contextualBotProject.projectId,
+              }
+            : {
+                env: openClawBotEnvId,
+                view: "new-room",
+              },
         });
       },
     });

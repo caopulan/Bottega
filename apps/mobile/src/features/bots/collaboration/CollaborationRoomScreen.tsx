@@ -26,6 +26,8 @@ import {
   loadCollaborationHistoryUntilMessage,
   MAX_COLLABORATION_MEMBERS,
   newCollaborationSettings,
+  projectBotSelection,
+  nativeProjectSessionInput,
   presentCollaborationRoom,
   roomDiscussionTimeline,
   roomMemberModeOptions,
@@ -552,6 +554,7 @@ export function CollaborationCreateView(props: {
   const { env, initialProjectId } = props;
   const gt = useGT();
   const go = useOpenClawNavigation(env);
+  const { environments } = useEnvironments();
   const projects = useProjects().filter(
     (project) => project.environmentId === env && !project.isScratch,
   );
@@ -562,9 +565,24 @@ export function CollaborationCreateView(props: {
   const command = useOpenClawCommand(env, serverEnvironment.collaborationCommand);
 
   const [projectId, setProjectId] = useState<ProjectId | null>(initialProjectId ?? null);
-  const [selectedAgents, setSelectedAgents] = useState<CollaborationAgentRef[]>([]);
-  const [selectedEntries, setSelectedEntries] = useState<MobileAvailableCollaborationAgent[]>([]);
+  const [selection, setSelection] = useState<CollaborationAgentRef[] | null>(null);
   const [requestId, setRequestId] = useState(uuidv4);
+
+  const selectedProject =
+    projectId !== null ? (projects.find((entry) => entry.id === projectId) ?? null) : null;
+  const { selectedAgents, selectedEntries, singleProjectBotMode, singleProjectBot, canSubmit } =
+    projectBotSelection(available, selection, projectId);
+  const unavailable = !canSubmit || (singleProjectBotMode && !selectedProject);
+  const directEnv = singleProjectBot?.environmentId ?? env;
+  const canOperateDirect = useAtomValue(
+    serverEnvironment.openClawOperate.permissionAtom(directEnv, { kind: "create" }),
+  );
+  const createDirect = useOpenClawCommand(directEnv, serverEnvironment.openClawOperate);
+  const goDirect = useOpenClawNavigation(directEnv);
+  const activeCommand = singleProjectBotMode ? createDirect : command;
+  const activeAllowed = singleProjectBotMode ? canOperateDirect : canCommand;
+  const projectHostLabel =
+    environments.find((entry) => entry.environmentId === env)?.label?.trim() || undefined;
 
   const [customSettings, setSettings] = useState<CollaborationSettings | null>(null);
   const settings = newCollaborationSettings(selectedAgents, customSettings);
@@ -579,10 +597,10 @@ export function CollaborationCreateView(props: {
         <CollaborationAgentPickerMobile
           env={env}
           selected={selectedAgents}
-          disabled={command.busy || !canCommand}
+          disabled={activeCommand.busy}
           onChange={() => undefined}
         />
-        <Notice text={command.error} />
+        <Notice text={activeCommand.error} />
       </View>
     );
   }
@@ -592,10 +610,9 @@ export function CollaborationCreateView(props: {
       <CollaborationAgentPickerMobile
         env={env}
         selected={selectedAgents}
-        disabled={command.busy || !canCommand}
-        onChange={(next, entries) => {
-          setSelectedAgents(next);
-          setSelectedEntries(entries);
+        disabled={activeCommand.busy}
+        onChange={(next) => {
+          setSelection(next);
           setRequestId(uuidv4());
         }}
       />
@@ -646,18 +663,40 @@ export function CollaborationCreateView(props: {
       )}
       <Notice
         text={
-          command.error ||
-          (selectedAgents.some((agent) => agent.environmentId === env) ? channelNotice : null)
+          activeCommand.error ||
+          (!singleProjectBotMode && selectedAgents.some((agent) => agent.environmentId === env)
+            ? channelNotice
+            : null)
         }
       />
 
       <Button
         tone="primary"
-        icon="plus.bubble"
-        label={gt("Create room")}
-        loading={command.busy}
-        disabled={!canCommand || !command.online || command.busy || selectedAgents.length === 0}
-        onPress={() =>
+        icon={singleProjectBotMode ? "bubble.left" : "plus.bubble"}
+        label={singleProjectBotMode ? gt("Start bot session") : gt("Create room")}
+        loading={activeCommand.busy}
+        disabled={!activeAllowed || !activeCommand.online || activeCommand.busy || unavailable}
+        onPress={() => {
+          if (singleProjectBot && selectedProject) {
+            void createDirect.run(
+              nativeProjectSessionInput(
+                singleProjectBot,
+                requestId,
+                selectedProject,
+                projectHostLabel,
+              ),
+              (receipt) => {
+                goDirect({
+                  view: "chat",
+                  bindingId: singleProjectBot.bindingId,
+                  agentId: singleProjectBot.agentId,
+                  sessionKey: receipt.sessionKey,
+                  ...(selectedProject?.title ? { title: selectedProject.title } : {}),
+                });
+              },
+            );
+            return;
+          }
           void command.run(
             {
               kind: "create",
@@ -671,8 +710,8 @@ export function CollaborationCreateView(props: {
             (receipt) => {
               go({ view: "room", roomId: receipt.roomId, title: effectiveTitle });
             },
-          )
-        }
+          );
+        }}
       />
     </View>
   );

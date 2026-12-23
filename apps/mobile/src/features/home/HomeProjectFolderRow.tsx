@@ -7,6 +7,7 @@ import { ProjectFavicon } from "../../components/ProjectFavicon";
 import { ProjectEnvironmentAvatarOverlay } from "../../components/EnvironmentAvatar";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
+import { Menu } from "../../components/ui/Menu";
 import { RowPressable } from "../../components/ui/RowPressable";
 import { cn } from "../../lib/cn";
 import type {
@@ -53,6 +54,8 @@ export const HomeProjectFolderRow = memo(function HomeProjectFolderRow(props: {
   readonly pane?: "screen" | "sidebar";
   readonly onToggle: (projectKey: string) => void;
   readonly onNewThread: (project: HomeProjectFolderListItem["project"]) => void;
+  readonly canCreateBotChat?: boolean | undefined;
+  readonly onNewBotChat?: ((project: HomeProjectFolderListItem["project"]) => void) | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -119,20 +122,51 @@ export const HomeProjectFolderRow = memo(function HomeProjectFolderRow(props: {
             {item.hiddenCount}
           </Text>
         ) : null}
-        <Pressable
-          accessibilityLabel={gt("New thread in {project}", { project: project.title })}
-          accessibilityRole="button"
-          className="-my-2 size-9 items-center justify-center rounded-full active:opacity-60"
-          hitSlop={4}
-          onPress={() => props.onNewThread(project)}
-        >
-          <SymbolView
-            name="square.and.pencil"
-            size={15}
-            tintColorClassName={iconTint}
-            type="monochrome"
-          />
-        </Pressable>
+        {props.canCreateBotChat && props.onNewBotChat ? (
+          <Menu
+            accessibilityLabel={gt("New session in {project}", { project: project.title })}
+            actions={[
+              {
+                id: "thread",
+                title: gt("New agent session"),
+                image: "square.and.pencil",
+              },
+              {
+                id: "bot",
+                title: gt("New bot session"),
+                image: "bubble.left",
+              },
+            ]}
+            onPressAction={({ nativeEvent }) => {
+              if (nativeEvent.event === "thread") props.onNewThread(project);
+              else if (nativeEvent.event === "bot") props.onNewBotChat?.(project);
+            }}
+          >
+            <Pressable
+              accessibilityLabel={gt("New session in {project}", { project: project.title })}
+              accessibilityRole="button"
+              className="-my-2 size-9 items-center justify-center rounded-full active:opacity-60"
+              hitSlop={4}
+            >
+              <SymbolView name="plus" size={15} tintColorClassName={iconTint} type="monochrome" />
+            </Pressable>
+          </Menu>
+        ) : (
+          <Pressable
+            accessibilityLabel={gt("New thread in {project}", { project: project.title })}
+            accessibilityRole="button"
+            className="-my-2 size-9 items-center justify-center rounded-full active:opacity-60"
+            hitSlop={4}
+            onPress={() => props.onNewThread(project)}
+          >
+            <SymbolView
+              name="square.and.pencil"
+              size={15}
+              tintColorClassName={iconTint}
+              type="monochrome"
+            />
+          </Pressable>
+        )}
       </RowPressable>
     </View>
   );

@@ -1,3 +1,4 @@
+import * as HostProcess from "@renaissancemind/shared/HostProcess";
 import {
   CommandId,
   collaborationRecipients,
@@ -133,6 +134,7 @@ const make = Effect.gen(function* () {
   const peerLinks = yield* PeerLinks.PeerLinks;
   const identity = yield* ServerEnvironment.ServerEnvironmentIdentity;
   const environmentId = yield* identity.getEnvironmentId;
+  const hostLabel = yield* HostProcess.Hostname;
   const config = yield* ServerConfig.ServerConfig;
   const attachmentDeps = yield* Effect.context<
     ServerConfig.ServerConfig | DocumentText | FileSystem.FileSystem
@@ -1345,10 +1347,14 @@ const make = Effect.gen(function* () {
             ...(source.replyToId && { quote: yield* store.getMessage(source.replyToId) }),
             history,
             environmentId,
+            hostLabel,
             agentTools,
             lastSeenOrdinal,
             ...(workerBriefing && { workerBriefing }),
-            ...(project && { projectTitle: project.title }),
+            ...(project && {
+              projectTitle: project.title,
+              projectWorkspacePath: project.workspaceRoot,
+            }),
           });
           yield* store.setDeliveryInput(row.id, discussion);
         }

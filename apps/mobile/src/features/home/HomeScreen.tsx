@@ -1,3 +1,4 @@
+import { StackActions, useNavigation } from "@react-navigation/native";
 import { useGT, useMessages } from "gt-react-native";
 
 import { useContentTopInset } from "../../components/ui/useBarInset";
@@ -18,6 +19,7 @@ import { threadSearchMatchKey } from "@renaissancemind/client-runtime/state/thre
 import type { ThreadSelectionState } from "@renaissancemind/client-runtime/state/thread-selection";
 import {
   offersOpenClawBots,
+  AuthOrchestrationOperateScope,
   type EnvironmentId,
   type SidebarProjectGroupingMode,
 } from "@renaissancemind/contracts";
@@ -74,6 +76,7 @@ import { useThreadListNow } from "../threads/use-thread-list-now";
 import { useSearchScrollRestoration } from "../layout/workspace/useSearchScrollRestoration";
 import { useThreadJumpShortcuts } from "../keyboard/threadKeyboardShortcuts";
 import { usePendingThreadOrder } from "../../state/thread-order";
+import { readEnvironmentScope } from "../../state/session";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { connectedEnvironmentIdsAtom, threadListEnvironmentsAtom } from "../../state/presentation";
 import { threadRowPermissionsAtom } from "../../state/thread-row-permissions-atom";
@@ -229,6 +232,7 @@ function renderHomeScrollView(props: ScrollViewProps) {
 export function HomeScreen(props: HomeScreenProps) {
   const gt = useGT();
   const m = useMessages();
+  const navigation = useNavigation();
   const serverConfigs = useServerConfigs();
   const botConversations = useProjectBotConversations(
     [...serverConfigs]
@@ -587,13 +591,33 @@ export function HomeScreen(props: HomeScreenProps) {
     if (swipeEnabled) activateVisibleRows(homeListItems);
   }, [activateVisibleRows, swipeEnabled, homeListItems]);
 
-  const handleNewThreadInProjectFolder = (scope: HomeProjectScope) => {
-    const target = getProjectScopeSelectionTarget(
+  const resolveProjectFolderTarget = (scope: HomeProjectScope) =>
+    getProjectScopeSelectionTarget(
       scope,
       props.selectedEnvironmentId,
       appAtomRegistry.get(connectedEnvironmentIdsAtom),
     );
-    props.onNewThreadInProject(target);
+  const canCreateBotChatInProjectFolder = (scope: HomeProjectScope) => {
+    const target = resolveProjectFolderTarget(scope);
+    const config = serverConfigs.get(target.environmentId);
+    return (
+      offersOpenClawBots(config) &&
+      config?.openClawCollaboration === true &&
+      readEnvironmentScope(target.environmentId, AuthOrchestrationOperateScope)
+    );
+  };
+  const handleNewThreadInProjectFolder = (scope: HomeProjectScope) => {
+    props.onNewThreadInProject(resolveProjectFolderTarget(scope));
+  };
+  const handleNewBotChatInProjectFolder = (scope: HomeProjectScope) => {
+    const target = resolveProjectFolderTarget(scope);
+    navigation.dispatch(
+      StackActions.push("OpenClawWorkspace", {
+        environmentId: target.environmentId,
+        view: "new-room",
+        projectId: target.id,
+      }),
+    );
   };
 
   const renderV2Item = ({ item }: { readonly item: HomeSidebarListItem }) => {
@@ -612,6 +636,8 @@ export function HomeScreen(props: HomeScreenProps) {
           pane={sidebarSurface ? "sidebar" : "screen"}
           onToggle={toggleProjectFolder}
           onNewThread={handleNewThreadInProjectFolder}
+          canCreateBotChat={canCreateBotChatInProjectFolder(item.project)}
+          onNewBotChat={handleNewBotChatInProjectFolder}
         />
       );
     }

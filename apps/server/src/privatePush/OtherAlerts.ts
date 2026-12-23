@@ -1,3 +1,4 @@
+import { openClawProjectSessions } from "@renaissancemind/contracts";
 import type {
   CollaborationRoomSnapshot,
   EnvironmentId,
@@ -15,7 +16,7 @@ export function makeOpenClawAlerts(environmentId: EnvironmentId) {
     if (directory.state !== "ready") return [];
     const waiting = new Set<string>();
     const alerts: PrivateAlert[] = [];
-    for (const session of directory.projectSessions ?? []) {
+    for (const session of openClawProjectSessions(directory)) {
       if (session.status !== "needs_you") continue;
       const id = JSON.stringify([session.bindingId, session.agentId, session.sessionKey]);
       waiting.add(id);

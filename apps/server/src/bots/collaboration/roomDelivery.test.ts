@@ -63,14 +63,39 @@ const base = {
 };
 
 it("lets a project Bot act using its actual tools and the project's authoritative identifiers", () => {
-  const delivery = prepareRoomDelivery(base);
+  const delivery = prepareRoomDelivery({
+    ...base,
+    hostLabel: "Build host",
+    projectWorkspacePath: "/home/user/example-project",
+  });
   expect(delivery.policy).toBe("agent-tools");
+  if (delivery.policy === "agent-tools") {
+    expect(delivery.cwd).toBe("/home/user/example-project");
+  }
   expect(delivery.text).toContain("normally available tools");
   expect(delivery.text).toContain("Bottega project: Example project");
   expect(delivery.text).toContain("Bottega project ID: project");
-  expect(delivery.text).toContain("Bottega environment ID: local-environment");
+  expect(delivery.text).toContain("Bottega environment ID: local-environment (Build host)");
+  expect(delivery.text).toContain("Project workspace path: /home/user/example-project");
   expect(delivery.text).not.toContain("Bottega thread ID:");
   expect(delivery.text).toContain(source.text);
+  const remoteProjectDelivery = prepareRoomDelivery({
+    ...base,
+    recipient: remoteMember,
+    agentTools: true,
+    projectWorkspacePath: "/home/user/example-project",
+  });
+  expect(remoteProjectDelivery.policy).toBe("agent-tools");
+  expect("cwd" in remoteProjectDelivery).toBe(false);
+  const relayed = decodePeerInput({ bindingId: "gateway", discussion: delivery });
+  expect(relayed.discussion).not.toHaveProperty("cwd");
+  expect(
+    prepareRoomDelivery({
+      ...base,
+      recipient: { ...member, sessionKey: "existing" },
+      projectWorkspacePath: "/home/user/example-project",
+    }),
+  ).not.toHaveProperty("cwd");
   expect(prepareRoomDelivery({ ...base, room: { ...room, projectId: null } }).policy).toBe(
     "agent-tools",
   );
@@ -139,6 +164,7 @@ it("gives local and authorized remote Bots full native tools with proposal valve
   const worker = prepareRoomDelivery({
     ...base,
     room: { ...room, workerThreadId },
+    projectWorkspacePath: "/repo/main",
     workerBriefing: {
       threadId: workerThreadId,
       title: "Refactor collaboration loop",
@@ -150,7 +176,11 @@ it("gives local and authorized remote Bots full native tools with proposal valve
       pendingInput: null,
     },
   });
-  expect(worker).toMatchObject({ workerLinked: true, policy: "agent-tools" });
+  expect(worker).toMatchObject({
+    workerLinked: true,
+    policy: "agent-tools",
+    cwd: "/repo/worktree",
+  });
   expect(worker.text).toContain(
     'The user mentioned you in an Agent session in the Bottega project "Example project"',
   );

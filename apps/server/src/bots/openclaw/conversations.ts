@@ -3,6 +3,7 @@ import * as NodeCrypto from "node:crypto";
 import { recoverTerminalReply } from "@openclaw/gateway-client";
 import {
   isOpenClawIndependentChatKey,
+  isOpenClawProjectSessionKey,
   OpenClawError,
   type OpenClawChat,
   type OpenClawChatInput,
@@ -28,6 +29,13 @@ import { makeHookReports } from "./hookReports.ts";
 import { hasOpenClawFailureNotice } from "./activity.ts";
 import { resolveOpenClawAttachments } from "./attachmentInputs.ts";
 
+interface ProjectWorkContext {
+  readonly page: string;
+  readonly title: string;
+  readonly workspace?: string;
+  readonly detail: Readonly<Record<string, string>>;
+}
+
 export interface ChatInputHost {
   readonly clock?: Clock.Clock;
   readonly attachmentsDir: string;
@@ -44,6 +52,7 @@ const Session = Schema.Struct({
   agentId: text,
   sessionId: text,
   displayName: text,
+  spawnedCwd: text,
   label: text,
   derivedTitle: text,
   lastMessagePreview: text,
@@ -871,7 +880,7 @@ export function makeConversations(
     displayName?: string;
     cwd?: string;
     prefix?: "project" | "chat" | "skills";
-  }): Promise<typeof OpenClawReceipt.Type> {
+  }): Promise<typeof OpenClawReceipt.Type & { readonly cwdBound?: boolean }> {
     const key =
       input.sessionKey ?? openClawSessionKey(input.agentId, input.requestId, input.prefix);
     scopedKey(input.agentId, key);
@@ -882,30 +891,61 @@ export function makeConversations(
     if (session) {
       if (session.key !== key || (session.agentId && session.agentId !== input.agentId))
         throw invalid("conflict");
-      return { sessionKey: key, sessionId: session.sessionId ?? null, runId: null };
+      return {
+        sessionKey: key,
+        sessionId: session.sessionId ?? null,
+        runId: null,
+        ...(input.cwd && { cwdBound: !!session.spawnedCwd }),
+      };
     }
-    const created = read(
-      CreateResult,
-      await request("sessions.create", {
-        key,
-        agentId: input.agentId,
-        idempotencyKey: key,
-        ...(input.prefix === "skills"
-          ? { displayName: "Workspace skills" }
-          : input.displayName
-            ? { displayName: input.displayName }
-            : {}),
-        ...(input.cwd ? { cwd: input.cwd } : {}),
-      }),
-    );
+    const baseParams = {
+      key,
+      agentId: input.agentId,
+      idempotencyKey: key,
+      ...(input.prefix === "skills"
+        ? { displayName: "Workspace skills" }
+        : input.displayName
+          ? { displayName: input.displayName }
+          : {}),
+    };
+    const createWithCwd = async (cwd: string | undefined) =>
+      read(
+        CreateResult,
+        await request("sessions.create", {
+          ...baseParams,
+          ...(cwd ? { cwd } : {}),
+        }),
+      );
+    let cwdBound = Boolean(input.cwd);
+    const created = await createWithCwd(input.cwd).catch((error: unknown) => {
+      if (
+        !input.cwd ||
+        input.prefix !== "project" ||
+        !isOpenClawError(error) ||
+        (error.reason !== "invalid" && error.reason !== "forbidden")
+      )
+        throw error;
+      cwdBound = false;
+      return createWithCwd(undefined);
+    });
     if (!created.ok || created.key !== key) throw invalid("conflict");
-    return { sessionKey: key, sessionId: created.sessionId ?? null, runId: created.runId ?? null };
+    return {
+      sessionKey: key,
+      sessionId: created.sessionId ?? null,
+      runId: created.runId ?? null,
+      ...(input.cwd && { cwdBound }),
+    };
   }
   const sending = new Map<
     string,
     { signature: string; receipt: Promise<typeof OpenClawReceipt.Type> }
   >();
-  function send(input: Extract<typeof OpenClawOperate.Type, { kind: "send" }>, ownedBy?: string) {
+  function send(
+    input: Extract<typeof OpenClawOperate.Type, { kind: "send" }> & {
+      readonly workContext?: ProjectWorkContext;
+    },
+    ownedBy?: string,
+  ) {
     if (!input.text.trim() && !input.attachments?.length) throw invalid("invalid");
     const signature = JSON.stringify([
       input.agentId,
@@ -915,6 +955,7 @@ export function makeConversations(
       input.attachments ?? [],
       input.queueMode ?? null,
       input.replyToId ?? null,
+      input.workContext ?? null,
     ]);
     const previous = sending.get(input.requestId);
     if (previous) {
@@ -938,6 +979,7 @@ export function makeConversations(
         agentId: input.agentId,
         ...(input.sessionId ? { sessionId: input.sessionId } : {}),
         message: input.text,
+        ...(input.workContext && { workContext: input.workContext }),
         ...(attachments && { attachments }),
         ...(input.replyToId && { replyToId: input.replyToId }),
         ...(input.queueMode && { queueMode: input.queueMode }),
@@ -963,7 +1005,7 @@ export function makeConversations(
     input: Exclude<
       typeof OpenClawOperate.Type,
       { kind: "organize" | "outbox" | "rename" | "regenerateTitle" }
-    >,
+    > & { readonly workContext?: ProjectWorkContext },
     ownedBy?: string,
   ): Promise<typeof OpenClawReceipt.Type> {
     if (input.kind === "create") return ensureSession(input);
@@ -980,7 +1022,8 @@ export function makeConversations(
     };
     switch (input.kind) {
       case "fork": {
-        const key = openClawSessionKey(input.agentId, input.requestId, "chat");
+        const purpose = isOpenClawProjectSessionKey(input.sessionKey) ? "project" : "chat";
+        const key = openClawSessionKey(input.agentId, input.requestId, purpose);
         scopedKey(input.agentId, key);
         const created = read(
           CreateResult,

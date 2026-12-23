@@ -77,7 +77,9 @@ export const OpenClawProjectSession = Schema.Struct({
   sessionKey: Key,
   sessionId: NullableString,
   projectId: ProjectId,
-  sourceThreadId: ThreadId,
+  projectEnvironmentId: Optional(EnvironmentId),
+  projectTitle: Optional(Schema.String),
+  sourceThreadId: Schema.NullOr(ThreadId),
   title: Schema.String,
   status: OpenClawAssignmentStatus,
   activity: Optional(OpenClawActivity.fields.kind),
@@ -101,6 +103,8 @@ export const OpenClawDirectory = Schema.Struct({
   canCreateAgent: Optional(Schema.Boolean),
   chatAttachments: Optional(Schema.Boolean),
   projectSessions: Optional(Schema.Array(OpenClawProjectSession)),
+  // Older clients require a source thread on every item in projectSessions.
+  nativeProjectSessions: Optional(Schema.Array(OpenClawProjectSession)),
   agents: Schema.Array(
     Schema.Struct({
       ...OpenClawAgent.fields,
@@ -113,6 +117,14 @@ export const OpenClawDirectory = Schema.Struct({
     }),
   ),
 });
+export function openClawProjectSessions(
+  directory: typeof OpenClawDirectory.Type | null | undefined,
+) {
+  return directory?.nativeProjectSessions?.length
+    ? [...directory.nativeProjectSessions, ...(directory.projectSessions ?? [])]
+    : (directory?.projectSessions ?? []);
+}
+
 export type OpenClawDirectoryAgent = (typeof OpenClawDirectory.Type.agents)[number];
 export const OpenClawPanelPage = Schema.Literals(["usage", "plugins", "automations", "files"]);
 export type OpenClawPanelPage = typeof OpenClawPanelPage.Type;
@@ -665,7 +677,20 @@ export const OpenClawOperate = Schema.Union([
     kind: Schema.Literal("regenerateTitle"),
     ...OpenClawSessionRef.fields,
   }),
-  Schema.Struct({ kind: Schema.Literal("create"), ...OpenClawAgentRef.fields, requestId: Id }),
+  Schema.Struct({
+    kind: Schema.Literal("create"),
+    ...OpenClawAgentRef.fields,
+    requestId: Id,
+    project: Optional(
+      Schema.Struct({
+        projectId: ProjectId,
+        environmentId: Optional(EnvironmentId),
+        title: Optional(bounded(200)),
+        workspaceRoot: Optional(bounded(4096)),
+        hostLabel: Optional(bounded(200)),
+      }),
+    ),
+  }),
   Schema.Struct({
     kind: Schema.Literal("fork"),
     ...activeTarget,

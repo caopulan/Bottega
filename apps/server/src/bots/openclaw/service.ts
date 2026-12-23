@@ -1,3 +1,5 @@
+import * as HostProcess from "@renaissancemind/shared/HostProcess";
+import { readTailscaleStatus } from "@renaissancemind/tailscale";
 import { FetchHttpClient, HttpClient } from "effect/http";
 import {
   type ChatAttachment,
@@ -65,6 +67,7 @@ import {
   connectGateway,
   createBinding,
   gatewayHealthUrl,
+  isLocalHostGateway,
   mapGatewayError,
   isOpenClawError,
   isPanelEvent,
@@ -247,6 +250,7 @@ const make = Effect.gen(function* () {
   const runSecret = Effect.runPromiseWith(yield* Effect.context<never>());
   const settings = yield* Settings.ServerSettingsService;
   const enabled = settings.getSettings.pipe(Effect.map((s) => s.botsEnabled));
+  const gatewayContext = yield* Effect.context<Effect.Services<typeof readTailscaleStatus>>();
   const work = yield* makeAssignments;
   const threadNotifications = yield* makeThreadNotifications;
   const outbox = yield* makeChatOutbox;
@@ -284,6 +288,17 @@ const make = Effect.gen(function* () {
       : null;
     if (token && binding.credential)
       yield* secrets.set(bindingName, bytes({ ...binding, credential: null }));
+    const tailscale = new URL(binding.url).hostname.endsWith(".ts.net")
+      ? yield* readTailscaleStatus.pipe(
+          Effect.provideContext(gatewayContext),
+          Effect.orElseSucceed(() => null),
+        )
+      : null;
+    const local = isLocalHostGateway(
+      binding.url,
+      yield* HostProcess.Hostname,
+      tailscale?.running ? tailscale.magicDnsName : null,
+    );
     const gateway = yield* remote(() =>
       connectGateway(
         binding,
@@ -303,6 +318,7 @@ const make = Effect.gen(function* () {
               : secrets.remove(name),
           ),
         (event) => publish({ ...event, eventSource }),
+        local,
       ),
     );
     return {
@@ -662,14 +678,22 @@ const make = Effect.gen(function* () {
                     : activity.sessionStatus(agentId, sessionKey),
                 activity.sessionTimes,
               )
-              .pipe(Effect.mapError(toError));
+              .pipe(
+                Effect.mapError(toError),
+                Effect.map((sessions) => ({
+                  projectSessions: sessions.filter((session) => session.sourceThreadId !== null),
+                  nativeProjectSessions: sessions.filter(
+                    (session) => session.sourceThreadId === null,
+                  ),
+                })),
+              );
           if (!a) {
-            return { ...emptyDirectory, projectSessions: yield* readLinked(null) };
+            return { ...emptyDirectory, ...(yield* readLinked(null)) };
           }
           const status = a.gateway.status();
           if (status.state !== "ready") {
             needsSnapshot = true;
-            return { ...status, agents: [], projectSessions: yield* readLinked(null) };
+            return { ...status, agents: [], ...(yield* readLinked(null)) };
           }
           const directory = yield* remote(async () => {
             const reload = rosterChanged(event) || !roster;
@@ -714,7 +738,7 @@ const make = Effect.gen(function* () {
           );
           return {
             ...directory,
-            projectSessions: yield* readLinked(status.bindingId),
+            ...(yield* readLinked(status.bindingId)),
           };
         }),
       ),
@@ -1155,14 +1179,39 @@ const make = Effect.gen(function* () {
       }
       return { sessionKey: input.sessionKey, sessionId: null, runId: null };
     }
+    if (input.kind === "create" && input.project) {
+      if (!openClawAllows(a.gateway.scopes, "chat"))
+        return yield* new OpenClawError({ reason: "forbidden" });
+      const created = yield* work.createProjectSession(a, input).pipe(Effect.mapError(toError));
+      publish({
+        event: "t3.projectSession.changed",
+        payload: { agentId: input.agentId, sessionKey: created.sessionKey },
+      });
+      publish({
+        event: "t3.session.changed",
+        payload: { agentId: input.agentId, sessionKey: created.sessionKey },
+      });
+      return created;
+    }
     const sentAt = yield* Clock.currentTimeMillis;
+    const preparedInput =
+      input.kind === "send"
+        ? yield* work.prepareProjectSend(input).pipe(Effect.mapError(toError))
+        : input;
     const resumesQueue =
-      input.kind === "send" && input.resumeQueue === true && input.queueMode !== "steer";
-    const result = yield* (input.kind === "stop" || input.kind === "stopAll") && input.sessionId
-      ? outbox.stop(a, { ...input, sessionId: input.sessionId }).pipe(Effect.mapError(toError))
-      : input.kind === "send" && resumesQueue && input.sessionId
-        ? outbox.send(a, { ...input, sessionId: input.sessionId }).pipe(Effect.mapError(toError))
-        : remote(() => a.operations.operate(input));
+      preparedInput.kind === "send" &&
+      preparedInput.resumeQueue === true &&
+      preparedInput.queueMode !== "steer";
+    const result = yield* (preparedInput.kind === "stop" || preparedInput.kind === "stopAll") &&
+    preparedInput.sessionId
+      ? outbox
+          .stop(a, { ...preparedInput, sessionId: preparedInput.sessionId })
+          .pipe(Effect.mapError(toError))
+      : preparedInput.kind === "send" && resumesQueue && preparedInput.sessionId
+        ? outbox
+            .send(a, { ...preparedInput, sessionId: preparedInput.sessionId })
+            .pipe(Effect.mapError(toError))
+        : remote(() => a.operations.operate(preparedInput));
     if (resumesQueue && result.sessionId) {
       publish({
         event: "t3.outbox.wake",
@@ -1194,19 +1243,38 @@ const make = Effect.gen(function* () {
         });
       }
     }
-    if (input.kind === "fork" && input.title) {
-      yield* conversationSidebar
-        .setTitle(
-          {
+    if (input.kind === "fork") {
+      if (isOpenClawProjectSessionKey(result.sessionKey)) {
+        const cloned = yield* work
+          .forkProjectSession({
             bindingId: input.bindingId,
             agentId: input.agentId,
+            parentSessionKey: input.sessionKey,
             sessionKey: result.sessionKey,
-          },
-          input.title,
-          "manual",
-        )
-        .pipe(Effect.mapError(toError));
-      publish({ event: "t3.conversation.sidebar", payload: { agentId: input.agentId } });
+            sessionId: result.sessionId,
+            title: input.title,
+          })
+          .pipe(Effect.mapError(toError));
+        if (cloned) {
+          publish({
+            event: "t3.projectSession.changed",
+            payload: { agentId: input.agentId, sessionKey: result.sessionKey },
+          });
+        }
+      } else if (input.title) {
+        yield* conversationSidebar
+          .setTitle(
+            {
+              bindingId: input.bindingId,
+              agentId: input.agentId,
+              sessionKey: result.sessionKey,
+            },
+            input.title,
+            "manual",
+          )
+          .pipe(Effect.mapError(toError));
+        publish({ event: "t3.conversation.sidebar", payload: { agentId: input.agentId } });
+      }
     }
     publish({
       event: "t3.session.changed",
@@ -1340,7 +1408,7 @@ const make = Effect.gen(function* () {
   });
   const deliverRoom = Effect.fn("OpenClawBots.deliverRoom")(function* (
     bindingId: string,
-    input: DiscussionInput,
+    input: DiscussionInput & { readonly cwd?: string | undefined },
     policy: RoomDeliveryResult["policy"],
     owner?: string,
   ) {
@@ -1375,15 +1443,27 @@ const make = Effect.gen(function* () {
           count: 1,
         });
     }
+    const roomSessionKey = `agent:${input.agentId}:t3:group:${input.roomId}`;
+    const sessionCwd = input.cwd;
+    if (owner === undefined && policy === "agent-tools" && sessionCwd && a.gateway.local) {
+      yield* remote(() =>
+        a.operations.ensureSession({
+          agentId: input.agentId,
+          requestId: roomSessionKey,
+          sessionKey: roomSessionKey,
+          displayName: input.title.replace(/\s+/g, " ").slice(0, 96),
+          cwd: sessionCwd,
+          prefix: "project",
+        }),
+      );
+    }
+    const { cwd: _cwd, ...gatewayInput } = input;
     // The native write is still admitted once and returns its terminal receipt.
-    const watchRelease = a.gateway.watchSession(
-      input.agentId,
-      `agent:${input.agentId}:t3:group:${input.roomId}`,
-    );
+    const watchRelease = a.gateway.watchSession(input.agentId, roomSessionKey);
     const result = yield* remote(() =>
       a.gateway.request(
         policy === "agent-tools" ? "bottega.collaboration.chat" : "bottega.collaboration.discuss",
-        input,
+        gatewayInput,
         { timeoutMs: null },
       ),
     ).pipe(

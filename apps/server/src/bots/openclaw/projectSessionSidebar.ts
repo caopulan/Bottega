@@ -12,6 +12,12 @@ type SessionRef = typeof OpenClawSessionRef.Type;
 
 export const makeProjectSessionSidebar = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
+  const existsInProjectTables = (ref: SessionRef) => sql`(
+    EXISTS (SELECT 1 FROM openclaw_project_sessions
+      WHERE binding_id=${ref.bindingId} AND agent_id=${ref.agentId} AND session_key=${ref.sessionKey})
+    OR EXISTS (SELECT 1 FROM openclaw_project_assignments
+      WHERE binding_id=${ref.bindingId} AND agent_id=${ref.agentId} AND session_key=${ref.sessionKey})
+  )`;
   const recordSend = Effect.fn("OpenClawProjectSessionSidebar.recordSend")(function* (
     ref: SessionRef,
     requestId: string,
@@ -22,8 +28,7 @@ export const makeProjectSessionSidebar = Effect.gen(function* () {
         const inserted = yield* sql`INSERT INTO openclaw_project_session_sends
           (binding_id, agent_id, session_key, request_id)
           SELECT ${ref.bindingId}, ${ref.agentId}, ${ref.sessionKey}, ${requestId}
-          WHERE EXISTS (SELECT 1 FROM openclaw_project_assignments
-            WHERE binding_id=${ref.bindingId} AND agent_id=${ref.agentId} AND session_key=${ref.sessionKey})
+          WHERE ${existsInProjectTables(ref)}
           ON CONFLICT DO NOTHING RETURNING request_id`;
         if (inserted.length === 0) return;
         yield* sql`INSERT INTO openclaw_project_session_sidebar
@@ -44,8 +49,7 @@ export const makeProjectSessionSidebar = Effect.gen(function* () {
       (binding_id, agent_id, session_key, settled_at, unsettled_at)
       SELECT ${input.bindingId}, ${input.agentId}, ${input.sessionKey},
         ${input.settled ? now : null}, ${input.settled ? null : now}
-      WHERE EXISTS (SELECT 1 FROM openclaw_project_assignments
-        WHERE binding_id=${input.bindingId} AND agent_id=${input.agentId} AND session_key=${input.sessionKey})
+      WHERE ${existsInProjectTables(input)}
       ON CONFLICT(binding_id, agent_id, session_key) DO UPDATE SET
         settled_at=CASE WHEN ${input.settled} THEN COALESCE(settled_at, excluded.settled_at) ELSE NULL END,
         unsettled_at=CASE WHEN ${input.settled} THEN NULL ELSE COALESCE(unsettled_at, excluded.unsettled_at) END
@@ -60,10 +64,16 @@ export const makeProjectSessionSidebar = Effect.gen(function* () {
       project_id: ProjectId;
       title: string | null;
       title_source: string | null;
-    }>`SELECT a.project_id, s.title, s.title_source
-      FROM openclaw_project_assignments a
+    }>`SELECT p.project_id, s.title, s.title_source
+      FROM (
+        SELECT binding_id, agent_id, session_key, project_id, 0 AS priority FROM openclaw_project_sessions
+        WHERE binding_id=${ref.bindingId} AND agent_id=${ref.agentId} AND session_key=${ref.sessionKey}
+        UNION ALL
+        SELECT binding_id, agent_id, session_key, project_id, 1 AS priority FROM openclaw_project_assignments
+        WHERE binding_id=${ref.bindingId} AND agent_id=${ref.agentId} AND session_key=${ref.sessionKey}
+      ) p
       LEFT JOIN openclaw_project_session_sidebar s USING (binding_id, agent_id, session_key)
-      WHERE a.binding_id=${ref.bindingId} AND a.agent_id=${ref.agentId} AND a.session_key=${ref.sessionKey}
+      ORDER BY p.priority ASC
       LIMIT 1`;
     return row ?? null;
   });
@@ -78,8 +88,7 @@ export const makeProjectSessionSidebar = Effect.gen(function* () {
       const rows = yield* sql<{ title_source: string | null }>`
         INSERT INTO openclaw_project_session_sidebar (binding_id, agent_id, session_key, title, title_source)
         SELECT ${ref.bindingId}, ${ref.agentId}, ${ref.sessionKey}, ${title}, ${source}
-        WHERE EXISTS (SELECT 1 FROM openclaw_project_assignments
-          WHERE binding_id=${ref.bindingId} AND agent_id=${ref.agentId} AND session_key=${ref.sessionKey})
+        WHERE ${existsInProjectTables(ref)}
         ON CONFLICT(binding_id, agent_id, session_key) DO UPDATE SET
           title=CASE WHEN title_source IS NULL THEN excluded.title ELSE title END,
           title_source=CASE WHEN title_source IS NULL THEN excluded.title_source ELSE title_source END
@@ -89,8 +98,7 @@ export const makeProjectSessionSidebar = Effect.gen(function* () {
     const rows = yield* sql`
       INSERT INTO openclaw_project_session_sidebar (binding_id, agent_id, session_key, title, title_source)
       SELECT ${ref.bindingId}, ${ref.agentId}, ${ref.sessionKey}, ${title}, ${source}
-      WHERE EXISTS (SELECT 1 FROM openclaw_project_assignments
-        WHERE binding_id=${ref.bindingId} AND agent_id=${ref.agentId} AND session_key=${ref.sessionKey})
+      WHERE ${existsInProjectTables(ref)}
       ON CONFLICT(binding_id, agent_id, session_key) DO UPDATE SET
         title=excluded.title, title_source=excluded.title_source
       RETURNING session_key`;

@@ -17,7 +17,7 @@ import {
 } from "../../attachmentStore.ts";
 import { releaseClaimedAttachments } from "../../orchestration-v2/AttachmentClaims.ts";
 import { claimOpenClawAttachments } from "./attachmentInputs.ts";
-import type { ActiveGateway } from "./assignments.ts";
+import { makeProjectSend, type ActiveGateway } from "./assignments.ts";
 import { mapGatewayError } from "./gateway.ts";
 
 type Command = Extract<typeof OpenClawOperate.Type, { kind: "outbox" }>;
@@ -51,6 +51,7 @@ export const outboxTargetKey = (t: Target) =>
 
 export const makeChatOutbox = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
+  const prepareProjectSend = yield* makeProjectSend;
   const digest = yield* Digest.Digest;
   const { attachmentsDir } = yield* ServerConfig;
   const fileContext =
@@ -128,22 +129,19 @@ export const makeChatOutbox = Effect.gen(function* () {
     if (steer && !active.gateway.supports("chat.steerNow"))
       return yield* new OpenClawError({ reason: "unsupported" });
     const key = sql`${where(target)} AND id=${row.id}`;
+    const input = yield* prepareProjectSend({
+      ...target,
+      kind: "send",
+      requestId: contentKey,
+      text: row.text,
+      attachments: decode(row.attachments),
+      ...(row.reply_to && { replyToId: row.reply_to }),
+      queueMode: steer ? "steer" : "followup",
+    });
     yield* sql`UPDATE openclaw_chat_outbox SET state='sending',error=NULL WHERE ${key}`;
     const outcome = yield* Effect.result(
       Effect.tryPromise({
-        try: () =>
-          active.operations.operate(
-            {
-              ...target,
-              kind: "send",
-              requestId: contentKey,
-              text: row.text,
-              attachments: decode(row.attachments),
-              ...(row.reply_to && { replyToId: row.reply_to }),
-              queueMode: steer ? "steer" : "followup",
-            },
-            exact,
-          ),
+        try: () => active.operations.operate(input, exact),
         catch: mapGatewayError,
       }),
     );

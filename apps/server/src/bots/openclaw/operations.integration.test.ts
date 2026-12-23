@@ -8,7 +8,13 @@ import * as NodeNet from "node:net";
 import * as NodeReadline from "node:readline";
 import * as EffectNodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { EventId, ProjectId, ProviderInstanceId, ThreadId } from "@renaissancemind/contracts";
+import {
+  EnvironmentId,
+  EventId,
+  ProjectId,
+  ProviderInstanceId,
+  ThreadId,
+} from "@renaissancemind/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -235,9 +241,20 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
     await expect(
       gateway.request("bottega.collaboration.chat", { ...chat, workerLinked: "true" }),
     ).rejects.toThrow();
+    const worktree = await NodeFSP.realpath(await NodeFSP.mkdtemp(NodePath.join(root, "worker-")));
+    await operations.ensureSession({
+      agentId: chat.agentId,
+      prefix: "project",
+      requestId: chat.deliveryId,
+      sessionKey: `agent:main:t3:group:${chat.roomId}`,
+      cwd: worktree,
+    });
     const reply = decodeRoomReply(
       await gateway.request("bottega.collaboration.chat", { ...chat, workerLinked: true }),
     );
+    expect(
+      await gateway.request("sessions.describe", { agentId: "main", key: reply.sessionKey }),
+    ).toMatchObject({ session: { chatType: "direct", spawnedCwd: worktree } });
     expect(reply).toMatchObject({
       policy: "agent-tools",
       agentId: chat.agentId,
@@ -529,6 +546,197 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
     });
     expect(await operations.agentAvatar("second")).toEqual(initialAvatar);
   });
+  it.live("binds a project on the Gateway and keeps a remote project as native context", () =>
+    Effect.gen(function* () {
+      const projectId = ProjectId.make("native-project");
+      const projectTitle = "Flight planner";
+      const workspaceRoot = NodePath.join(
+        yield* Effect.promise(() => NodeFSP.realpath(root)),
+        "flight-planner",
+      );
+      yield* Effect.promise(() => NodeFSP.mkdir(workspaceRoot));
+      const projects = yield* ProjectStore.ProjectStoreV2;
+      const iso = DateTime.formatIso(DateTime.makeUnsafe("2026-12-01T00:00:00Z"));
+      yield* projects.apply({
+        sequence: 1,
+        eventId: EventId.make("native-project-created"),
+        aggregateKind: "project",
+        aggregateId: projectId,
+        occurredAt: iso,
+        commandId: null,
+        causationEventId: null,
+        correlationId: null,
+        metadata: {},
+        type: "project.created",
+        payload: {
+          projectId,
+          title: projectTitle,
+          workspaceRoot,
+          defaultModelSelection: null,
+          scripts: [],
+          createdAt: iso,
+          updatedAt: iso,
+        },
+      });
+      const work = yield* makeAssignments;
+      const active = { gateway, operations };
+      const agent = { agentId: "main", bindingId: gateway.binding.id };
+      const input = {
+        ...agent,
+        kind: "create" as const,
+        requestId: "native-local",
+        project: { projectId, workspaceRoot: "/ignored/client/path" },
+      };
+      const first = yield* work.createProjectSession(active, input);
+      expect(yield* work.createProjectSession(active, input)).toEqual(first);
+      const ref = { ...agent, sessionKey: first.sessionKey };
+      const describe = (key: string) =>
+        Effect.promise(() => gateway.request("sessions.describe", { agentId: agent.agentId, key }));
+      const local = yield* describe(first.sessionKey);
+      expect(local).toMatchObject({
+        session: {
+          sessionId: first.sessionId,
+          spawnedCwd: workspaceRoot,
+          chatType: "direct",
+          isMain: false,
+        },
+      });
+      yield* Effect.promise(async () => {
+        const name = "MEMORY.md";
+        await NodeFSP.writeFile(NodePath.join(workspaceRoot, name), "Project notes");
+        await NodeFSP.writeFile(NodePath.join(root, "workspace", name), "Assistant memory");
+        await expect(
+          gateway.request("sessions.files.get", {
+            agentId: agent.agentId,
+            sessionKey: first.sessionKey,
+            path: name,
+          }),
+        ).resolves.toMatchObject({ file: { content: "Project notes" } });
+        await expect(
+          operations.file({ ...agent, file: { kind: "memory" } }),
+        ).resolves.toMatchObject({ content: "Assistant memory" });
+      });
+      yield* work.sidebar.setTitle(ref, "Prepare for takeoff", "manual");
+      yield* work.sidebar.setSettled({ ...ref, settled: true });
+      const fork = yield* Effect.promise(() =>
+        operations.operate({ ...ref, kind: "fork", requestId: "native-local-fork" }),
+      );
+      expect(fork.sessionKey).toMatch(/^agent:main:t3-project-/);
+      yield* work.forkProjectSession({
+        ...ref,
+        parentSessionKey: first.sessionKey,
+        sessionKey: fork.sessionKey,
+        sessionId: fork.sessionId,
+        title: "Flight plan review",
+      });
+      expect(yield* describe(fork.sessionKey)).toMatchObject({
+        session: { spawnedCwd: workspaceRoot },
+      });
+      const fallback = yield* Effect.promise(() =>
+        operations.ensureSession({
+          agentId: agent.agentId,
+          prefix: "project",
+          requestId: "missing-project-directory",
+          cwd: NodePath.join(root, "missing-project-directory"),
+        }),
+      );
+      expect(fallback.cwdBound).toBe(false);
+      expect(yield* describe(fallback.sessionKey)).toMatchObject({
+        session: { chatType: "direct" },
+      });
+      const remoteId = EnvironmentId.make("remote-host");
+      const remote = yield* work.createProjectSession(active, {
+        ...input,
+        requestId: "native-remote",
+        project: {
+          projectId,
+          environmentId: remoteId,
+          title: projectTitle,
+          hostLabel: "Build machine",
+          workspaceRoot,
+        },
+      });
+      expect(yield* describe(remote.sessionKey)).not.toMatchObject({
+        session: { spawnedCwd: workspaceRoot },
+      });
+      const linked = yield* work.linkedSessions(gateway.binding.id, () => undefined);
+      expect(linked).toHaveLength(3);
+      expect(linked).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            sessionKey: first.sessionKey,
+            title: "Prepare for takeoff",
+            sidebar: expect.objectContaining({ settledAt: expect.any(Number) }),
+          }),
+          expect.objectContaining({
+            sessionKey: fork.sessionKey,
+            title: "Flight plan review",
+            projectId,
+          }),
+          expect.objectContaining({
+            sessionKey: remote.sessionKey,
+            projectEnvironmentId: remoteId,
+            projectId,
+            sourceThreadId: null,
+          }),
+        ]),
+      );
+      const send = {
+        ...agent,
+        kind: "send" as const,
+        sessionKey: remote.sessionKey,
+        requestId: "remote-message",
+        text: "Review the plan",
+      };
+      const prepared = yield* work.prepareProjectSend(send);
+      expect(prepared.text).toBe(send.text);
+      expect(prepared).toMatchObject({
+        workContext: {
+          workspace: workspaceRoot,
+          title: projectTitle,
+          detail: { environmentId: remoteId, projectId },
+        },
+      });
+      expect(yield* work.prepareProjectSend({ ...send, text: "/status" })).not.toHaveProperty(
+        "workContext",
+      );
+      const sent = yield* Effect.promise(() => operations.operate(prepared));
+      yield* Effect.promise(() =>
+        gateway.request("agent.wait", { runId: sent.runId, timeoutMs: 10_000 }),
+      );
+      const history = yield* Effect.promise(() =>
+        gateway.request("chat.history", { sessionKey: remote.sessionKey, limit: 10 }),
+      );
+      expect(history).toMatchObject({
+        messages: expect.arrayContaining([
+          expect.objectContaining({
+            role: "user",
+            __openclaw: expect.objectContaining({
+              workContext: expect.objectContaining({
+                snapshot: expect.objectContaining({
+                  page: "Bottega project",
+                  workspace: workspaceRoot,
+                }),
+              }),
+            }),
+          }),
+        ]),
+      });
+      const chat = yield* Effect.promise(() =>
+        operations.chat({ ...agent, sessionKey: remote.sessionKey }, false),
+      );
+      expect(chat.messages.find((item) => item.role === "user")?.text).toBe(send.text);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(ProjectStore.layer, ProjectionStore.layer, DocumentText.layer).pipe(
+          Layer.provideMerge(Sqlite.layerMemory),
+          Layer.provideMerge(ServerEnvironment.layerIdentity),
+          Layer.provideMerge(ServerConfig.layerTest(root, { prefix: "t3-native-project-" })),
+          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, EffectNodeCrypto.layer)),
+        ),
+      ),
+    ),
+  );
   it.live(
     "delivers the original assignment with the source Bottega project, thread and environment",
     () =>
