@@ -12,12 +12,14 @@ import {
   type RemoteSurfaceAction,
   type RemoteSurfaceAppSummary,
   type RemoteSurfaceAxNode,
+  RemoteSurfaceControlConflictError,
   type RemoteSurfaceDisplaySummary,
   type RemoteSurfaceInputMode,
   type RemoteSurfacePermissionKind,
   type RemoteSurfacePermissionState,
   type RemoteSurfaceTarget,
   RemoteSurfaceUnavailableError,
+  type RemoteSurfaceWebRtcCodec,
   type RemoteSurfaceWindowSummary,
 } from "@renaissancemind/contracts";
 import * as Clock from "effect/Clock";
@@ -51,6 +53,25 @@ export interface SurfaceHostEndpoint {
   readonly httpOrigin: string;
   readonly wsOrigin: string;
   readonly token: string;
+}
+
+export interface SurfaceHostRtcCapabilities {
+  readonly supported: boolean;
+  readonly codecs: ReadonlyArray<RemoteSurfaceWebRtcCodec>;
+  readonly tailscaleIps: ReadonlyArray<string>;
+  readonly lanIps: ReadonlyArray<string>;
+  readonly candidateIps: ReadonlyArray<string>;
+  readonly supportedFrameRates: ReadonlyArray<number>;
+}
+
+export interface SurfaceHostWebRtcOfferResponse {
+  readonly rtcSessionId: string;
+  readonly answerSdp: string;
+  readonly codec: RemoteSurfaceWebRtcCodec;
+  readonly fps: number;
+  readonly candidateIps: ReadonlyArray<string>;
+  readonly tailscaleIps: ReadonlyArray<string>;
+  readonly udpPort: number;
 }
 
 export class SurfaceHost extends Context.Service<
@@ -90,7 +111,7 @@ export class SurfaceHost extends Context.Service<
       readonly action: RemoteSurfaceAction;
     }) => Effect.Effect<
       { readonly ok: boolean; readonly appliedMode: "ax" | "hid" | "directed" },
-      RemoteSurfaceUnavailableError
+      RemoteSurfaceUnavailableError | RemoteSurfaceControlConflictError
     >;
     readonly writeClipboard: (input: {
       readonly target: RemoteSurfaceTarget;
@@ -101,6 +122,23 @@ export class SurfaceHost extends Context.Service<
       readonly filePaths?: ReadonlyArray<string> | undefined;
       readonly triggerPaste: boolean;
     }) => Effect.Effect<boolean, RemoteSurfaceUnavailableError>;
+    readonly rtcCapabilities: Effect.Effect<
+      SurfaceHostRtcCapabilities,
+      RemoteSurfaceUnavailableError
+    >;
+    readonly negotiateWebRtc: (input: {
+      readonly target: RemoteSurfaceTarget;
+      readonly activeWindowId?: string | null | undefined;
+      readonly inputMode: RemoteSurfaceInputMode;
+      readonly offerSdp: string;
+      readonly fps?: number | undefined;
+      readonly preferredCodec?: RemoteSurfaceWebRtcCodec | undefined;
+      readonly maxBitrateMbps?: number | undefined;
+      readonly includeLoopback?: boolean | undefined;
+    }) => Effect.Effect<SurfaceHostWebRtcOfferResponse, RemoteSurfaceUnavailableError>;
+    readonly closeWebRtcSession: (
+      rtcSessionId: string,
+    ) => Effect.Effect<void, RemoteSurfaceUnavailableError>;
     readonly stopAllStreams: Effect.Effect<void>;
     readonly endpoint: Effect.Effect<SurfaceHostEndpoint, RemoteSurfaceUnavailableError>;
   }
@@ -112,8 +150,34 @@ const SWIFT_SOURCE_FILES = [
   "Catalog.swift",
   "CaptureSession.swift",
   "InputBridge.swift",
+  "WebRtcEngine.swift",
   "Server.swift",
   "main.swift",
+] as const;
+
+const TAILRTC_TRACKED_FILES = [
+  "build.sh",
+  "tailrtc/include/tailrtc.h",
+  "tailrtc/third_party/mbedtls_tailrtc_config.h",
+  "tailrtc/src/apple_alt.c",
+  "tailrtc/src/bwe.c",
+  "tailrtc/src/crypto/ecp_p256_alt.c",
+  "tailrtc/src/dtls.c",
+  "tailrtc/src/ice_stun.c",
+  "tailrtc/src/rtp_rtcp.c",
+  "tailrtc/src/sctp.c",
+  "tailrtc/src/sctp_data.c",
+  "tailrtc/src/sdp.c",
+  "tailrtc/src/sdp_answer.c",
+  "tailrtc/src/slab.c",
+  "tailrtc/src/srtp_wrap.c",
+  "tailrtc/src/tailrtc.c",
+  "tailrtc/src/tailrtc_crypto.c",
+  "tailrtc/src/tailrtc_internal.h",
+  "tailrtc/src/tailrtc_media.c",
+  "tailrtc/src/tailrtc_platform.h",
+  "tailrtc/src/tailrtc_send.c",
+  "tailrtc/src/tailrtc_transport.c",
 ] as const;
 
 const HELPER_BUNDLE_ID = "com.bottega.surface-host";
@@ -168,14 +232,20 @@ function resolvePrebuiltBinary(): string | null {
   if (envBin && NodeFS.existsSync(envBin)) return envBin;
   const resourcesPath = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
   if (resourcesPath) {
-    const packaged = NodePath.join(
-      resourcesPath,
-      HELPER_APP_NAME,
-      "Contents",
-      "MacOS",
-      HELPER_BIN_NAME,
-    );
-    if (NodeFS.existsSync(packaged)) return packaged;
+    const candidates = [
+      NodePath.join(
+        resourcesPath,
+        "surface-host-macos",
+        HELPER_APP_NAME,
+        "Contents",
+        "MacOS",
+        HELPER_BIN_NAME,
+      ),
+      NodePath.join(resourcesPath, HELPER_APP_NAME, "Contents", "MacOS", HELPER_BIN_NAME),
+    ];
+    for (const packaged of candidates) {
+      if (NodeFS.existsSync(packaged)) return packaged;
+    }
   }
   return null;
 }
@@ -191,16 +261,15 @@ async function ensureCompiledMacHelper(stateDir: string): Promise<string> {
 
   const hash = NodeCrypto.createHash("sha256");
   hash.update(INFO_PLIST);
-  const sourcePaths: string[] = [];
-  for (const name of SWIFT_SOURCE_FILES) {
+  for (const name of [...SWIFT_SOURCE_FILES, ...TAILRTC_TRACKED_FILES]) {
     const full = NodePath.join(sourceDir, name);
-    sourcePaths.push(full);
     hash.update(name);
     hash.update(await NodeFS.promises.readFile(full));
   }
   const digest = hash.digest("hex").slice(0, 16);
 
   const installRoot = NodePath.join(stateDir, "tools", "surface-host-macos", "current");
+  const cacheDir = NodePath.join(stateDir, "tools", "surface-host-macos", "cache");
   const appDir = NodePath.join(installRoot, HELPER_APP_NAME);
   const contentsDir = NodePath.join(appDir, "Contents");
   const macosDir = NodePath.join(contentsDir, "MacOS");
@@ -214,65 +283,28 @@ async function ensureCompiledMacHelper(stateDir: string): Promise<string> {
     }
   } catch {}
 
-  await NodeFS.promises.mkdir(macosDir, { recursive: true });
-  await NodeFS.promises.writeFile(NodePath.join(contentsDir, "Info.plist"), INFO_PLIST, "utf8");
+  await NodeFS.promises.mkdir(installRoot, { recursive: true });
+  await NodeFS.promises.mkdir(cacheDir, { recursive: true });
+  const buildScript = NodePath.join(sourceDir, "build.sh");
 
-  const tempBinary = `${binaryPath}.tmp-${process.pid}`;
   await new Promise<void>((resolve, reject) => {
     const proc = NodeChildProcess.spawn(
-      "swiftc",
-      [
-        "-O",
-        "-framework",
-        "AppKit",
-        "-framework",
-        "ScreenCaptureKit",
-        "-framework",
-        "VideoToolbox",
-        "-framework",
-        "CoreMedia",
-        "-framework",
-        "CoreVideo",
-        "-framework",
-        "CoreImage",
-        "-framework",
-        "CoreGraphics",
-        "-framework",
-        "ApplicationServices",
-        "-framework",
-        "ImageIO",
-        "-framework",
-        "UniformTypeIdentifiers",
-        "-framework",
-        "Network",
-        ...sourcePaths,
-        "-o",
-        tempBinary,
-      ],
+      "bash",
+      [buildScript, "--out-app", appDir, "--cache-dir", cacheDir],
       { stdio: ["ignore", "pipe", "pipe"] },
     );
     let stderr = "";
     proc.stderr.on("data", (chunk: Buffer) => {
       stderr += chunk.toString("utf8");
     });
-    proc.on("error", (err) => reject(new Error(`swiftc could not run: ${err.message}`)));
+    proc.on("error", (err) =>
+      reject(new Error(`Surface host build could not run: ${err.message}`)),
+    );
     proc.on("close", (code) => {
       if (code === 0) resolve();
-      else reject(new Error(`swiftc exited with code ${code}: ${stderr.slice(0, 800)}`));
+      else
+        reject(new Error(`Surface host build exited with code ${code}: ${stderr.slice(0, 800)}`));
     });
-  });
-
-  await NodeFS.promises.chmod(tempBinary, 0o755);
-  await NodeFS.promises.rename(tempBinary, binaryPath);
-
-  await new Promise<void>((resolve) => {
-    const sign = NodeChildProcess.spawn(
-      "codesign",
-      ["--force", "--sign", "-", "--identifier", HELPER_BUNDLE_ID, appDir],
-      { stdio: "ignore" },
-    );
-    sign.on("error", () => resolve());
-    sign.on("close", () => resolve());
   });
 
   await NodeFS.promises.writeFile(sentinelPath, digest, "utf8");
@@ -608,12 +640,16 @@ export const layer = Layer.effect(
     const callJson = Effect.fn("MacSurfaceHost.callJson")(function* <T>(
       operation: string,
       path: string,
-      init?: { readonly method?: "GET" | "POST"; readonly body?: unknown },
+      init?: { readonly method?: "GET" | "POST" | "DELETE"; readonly body?: unknown },
     ): Effect.fn.Return<T, RemoteSurfaceUnavailableError> {
       const helper = yield* wrapPromise(operation, () => ensureRunning());
       const url = `http://127.0.0.1:${helper.port}${path}`;
       const baseReq = (
-        init?.method === "POST" ? HttpClientRequest.post(url) : HttpClientRequest.get(url)
+        init?.method === "POST"
+          ? HttpClientRequest.post(url)
+          : init?.method === "DELETE"
+            ? HttpClientRequest.delete(url)
+            : HttpClientRequest.get(url)
       ).pipe(HttpClientRequest.bearerToken(helper.token));
       const req =
         init?.body !== undefined
@@ -754,9 +790,9 @@ export const layer = Layer.effect(
           `/snapshot?${params.toString()}`,
         );
       }),
-      act: Effect.fn("SurfaceHost.act")((input) => {
+      act: Effect.fn("SurfaceHost.act")(function* (input) {
         const resolved = targetQueryParams(input.target, input.activeWindowId);
-        return callJson<{
+        return yield* callJson<{
           readonly ok: boolean;
           readonly appliedMode: "ax" | "hid" | "directed";
         }>("Performing surface action", "/act", {
@@ -767,7 +803,16 @@ export const layer = Layer.effect(
             targetId: resolved.id,
             inputMode: input.inputMode,
           },
-        });
+        }).pipe(
+          Effect.mapError((err) =>
+            err.reason.includes("HTTP 409") || err.reason.includes("human_active")
+              ? new RemoteSurfaceControlConflictError({
+                  reason:
+                    "A human user is actively interacting with this surface. Wait for them to release control before acting.",
+                })
+              : err,
+          ),
+        );
       }),
       writeClipboard: Effect.fn("SurfaceHost.writeClipboard")((input) => {
         const resolved = targetQueryParams(input.target, input.activeWindowId);
@@ -784,6 +829,57 @@ export const layer = Layer.effect(
           },
         }).pipe(Effect.map((result) => result.ok === true));
       }),
+      rtcCapabilities: callJson<SurfaceHostRtcCapabilities>(
+        "Reading WebRTC capabilities",
+        "/rtc/capabilities",
+      ),
+      negotiateWebRtc: Effect.fn("SurfaceHost.negotiateWebRtc")(function* (input) {
+        const resolved = targetQueryParams(input.target, input.activeWindowId);
+        const caps = yield* callJson<SurfaceHostRtcCapabilities>(
+          "Reading WebRTC capabilities",
+          "/rtc/capabilities",
+        ).pipe(
+          Effect.orElseSucceed((): SurfaceHostRtcCapabilities => ({
+            supported: true,
+            codecs: ["H264"],
+            tailscaleIps: [],
+            lanIps: [],
+            candidateIps: [],
+            supportedFrameRates: [30, 60],
+          })),
+        );
+        const accepted = yield* callJson<{
+          readonly rtcSessionId: string;
+          readonly answerSdp: string;
+          readonly codec: RemoteSurfaceWebRtcCodec;
+          readonly fps: number;
+          readonly candidateIps: ReadonlyArray<string>;
+          readonly udpPort: number;
+        }>("Negotiating WebRTC offer", "/rtc/offer", {
+          method: "POST",
+          body: {
+            sdp: input.offerSdp,
+            targetKind: resolved.kind,
+            targetId: resolved.id,
+            inputMode: input.inputMode,
+            ...(input.fps !== undefined ? { fps: input.fps } : {}),
+            ...(input.preferredCodec !== undefined ? { preferredCodec: input.preferredCodec } : {}),
+            ...(input.maxBitrateMbps !== undefined ? { maxBitrateMbps: input.maxBitrateMbps } : {}),
+            ...(input.includeLoopback !== undefined
+              ? { includeLoopback: input.includeLoopback }
+              : {}),
+          },
+        });
+        return {
+          ...accepted,
+          tailscaleIps: caps.tailscaleIps,
+        };
+      }),
+      closeWebRtcSession: Effect.fn("SurfaceHost.closeWebRtcSession")((rtcSessionId) =>
+        callJson("Closing WebRTC session", `/rtc/sessions/${encodeURIComponent(rtcSessionId)}`, {
+          method: "DELETE",
+        }).pipe(Effect.asVoid),
+      ),
       stopAllStreams: Effect.suspend(() =>
         running
           ? callJson("Stopping streams", "/stop-all", { method: "POST" }).pipe(Effect.ignore)

@@ -338,6 +338,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.surfaceConfigure]: "surface",
   [WS_METHODS.surfaceSnapshot]: "surface",
   [WS_METHODS.surfaceAct]: "surface",
+  [WS_METHODS.surfaceNegotiateWebRtc]: "surface",
+  [WS_METHODS.surfaceTailRemote]: "surface",
   [WS_METHODS.subscribeSurfaceState]: "surface",
   [WS_METHODS.subscribeServerConfig]: "server",
   [WS_METHODS.subscribeServerLifecycle]: "server",

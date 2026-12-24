@@ -999,6 +999,8 @@ export const DESKTOP_FILE_EXCLUSIONS = [
   "!apps/desktop/prod-resources/browser-secret/**/*",
   "!apps/desktop/prod-resources/apple-speech",
   "!apps/desktop/prod-resources/apple-speech/**/*",
+  "!apps/desktop/prod-resources/surface-host-macos",
+  "!apps/desktop/prod-resources/surface-host-macos/**/*",
   "!apps/desktop/prod-resources/windows-server",
   "!apps/desktop/prod-resources/windows-server/**/*",
   "!apps/desktop/prod-resources/wsl-runtime.tar.gz",
@@ -1123,6 +1125,9 @@ export const LINUX_BROWSER_SECRET_EXTRA_RESOURCES = [
 ] as const;
 export const MAC_APPLE_SPEECH_EXTRA_RESOURCES = [
   { from: "apps/desktop/prod-resources/apple-speech", to: "apple-speech" },
+] as const;
+export const MAC_SURFACE_HOST_EXTRA_RESOURCES = [
+  { from: "apps/desktop/prod-resources/surface-host-macos", to: "surface-host-macos" },
 ] as const;
 
 export interface MacPasskeySigningConfiguration {
@@ -2502,6 +2507,87 @@ export const stageAppleSpeech = Effect.fn("stageAppleSpeech")(function* (input: 
   );
 });
 
+export const stageSurfaceHost = Effect.fn("stageSurfaceHost")(function* (input: {
+  readonly repoRoot: string;
+  readonly stageResourcesDir: string;
+  readonly platform: typeof BuildPlatform.Type;
+  readonly arch: typeof BuildArch.Type;
+  readonly verbose: boolean;
+}) {
+  if (input.platform !== "mac") return;
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const buildScript = path.join(input.repoRoot, "apps/server/native/surface-host-macos/build.sh");
+  const outputApp = path.join(
+    input.stageResourcesDir,
+    "surface-host-macos",
+    "Bottega Surface Host.app",
+  );
+  const cacheDir = path.join(input.stageResourcesDir, "..", ".surface-host-cache");
+
+  if (input.arch !== "universal") {
+    const targetArch = input.arch === "x64" ? "x86_64" : "arm64";
+    yield* runCommand(
+      ChildProcess.make(
+        "bash",
+        [buildScript, "--out-app", outputApp, "--cache-dir", cacheDir, "--arch", targetArch],
+        { cwd: input.repoRoot },
+      ),
+      { label: `build macOS Surface Host (${targetArch})`, verbose: input.verbose },
+    );
+    return;
+  }
+
+  const armApp = path.join(cacheDir, "universal-arm64", "Bottega Surface Host.app");
+  const x64App = path.join(cacheDir, "universal-x86_64", "Bottega Surface Host.app");
+  for (const [sliceArch, sliceOut] of [
+    ["arm64", armApp],
+    ["x86_64", x64App],
+  ] as const) {
+    yield* runCommand(
+      ChildProcess.make(
+        "bash",
+        [
+          buildScript,
+          "--out-app",
+          sliceOut,
+          "--cache-dir",
+          cacheDir,
+          "--arch",
+          sliceArch,
+          "--no-sign",
+        ],
+        { cwd: input.repoRoot },
+      ),
+      { label: `build macOS Surface Host (${sliceArch})`, verbose: input.verbose },
+    );
+  }
+  yield* fs.makeDirectory(path.dirname(outputApp), { recursive: true });
+  yield* fs.copy(armApp, outputApp, { overwrite: true });
+  yield* runCommand(
+    ChildProcess.make("xcrun", [
+      "lipo",
+      "-create",
+      path.join(armApp, "Contents/MacOS/BottegaSurfaceHost"),
+      path.join(x64App, "Contents/MacOS/BottegaSurfaceHost"),
+      "-output",
+      path.join(outputApp, "Contents/MacOS/BottegaSurfaceHost"),
+    ]),
+    { label: "lipo universal macOS Surface Host", verbose: input.verbose },
+  );
+  yield* runCommand(
+    ChildProcess.make("codesign", [
+      "--force",
+      "--sign",
+      "-",
+      "--identifier",
+      "com.bottega.surface-host",
+      outputApp,
+    ]),
+    { label: "ad-hoc sign universal macOS Surface Host", verbose: input.verbose },
+  );
+});
+
 const generateMacIconSet = Effect.fn("build-desktop-artifact.generateMacIconSet")(function* (
   sourcePng: string,
   targetIcns: string,
@@ -2848,6 +2934,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       ...(platform === "linux" ? LINUX_CAPTURE_EXTRA_RESOURCES : []),
       ...(platform === "linux" ? LINUX_BROWSER_SECRET_EXTRA_RESOURCES : []),
       ...(platform === "mac" ? MAC_APPLE_SPEECH_EXTRA_RESOURCES : []),
+      ...(platform === "mac" ? MAC_SURFACE_HOST_EXTRA_RESOURCES : []),
       ...(platform === "win" ? WINDOWS_SERVER_EXTRA_RESOURCES : []),
       ...(platform === "win" && wslRuntimeBundled ? WSL_RUNTIME_EXTRA_RESOURCES : []),
     ],
@@ -3885,6 +3972,13 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     verbose: options.verbose,
   });
   yield* stageAppleSpeech({
+    repoRoot,
+    stageResourcesDir,
+    platform: options.platform,
+    arch: options.arch,
+    verbose: options.verbose,
+  });
+  yield* stageSurfaceHost({
     repoRoot,
     stageResourcesDir,
     platform: options.platform,

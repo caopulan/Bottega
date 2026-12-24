@@ -71,6 +71,7 @@ export function SurfacePanel(props: {
   const openCmd = useAtomCommand(remoteSurfaceEnvironment.open);
 
   const [scaleMode, setScaleMode] = useState<"fit" | "actual">("fit");
+  const [preferredFps, setPreferredFps] = useState<60 | 120>(60);
   const [capturingSnapshot, setCapturingSnapshot] = useState(false);
   const [streamStats, setStreamStats] = useState<RemoteSurfaceStreamStats | null>(null);
 
@@ -125,7 +126,7 @@ export function SurfacePanel(props: {
     );
   }
 
-  const handleSelectWindow = async (windowId: string) => {
+  const handleSelectWindow = async (windowId: string | null) => {
     if (windowId === session.activeWindowId) return;
     await selectWindowCmd({
       environmentId: props.environmentId,
@@ -275,13 +276,21 @@ export function SurfacePanel(props: {
   };
 
   const renderBadgeLabel =
-    streamStats?.renderMode === "still-png"
-      ? "Lossless"
-      : streamStats?.renderMode === "avc"
-        ? "H.264"
-        : streamStats?.renderMode === "jpeg"
-          ? "JPEG"
-          : null;
+    streamStats?.renderMode === "webrtc-hevc"
+      ? streamStats.networkPath === "tailscale"
+        ? "Tailscale P2P · HEVC"
+        : "P2P · HEVC"
+      : streamStats?.renderMode === "webrtc-avc"
+        ? streamStats.networkPath === "tailscale"
+          ? "Tailscale P2P · H.264"
+          : "P2P · H.264"
+        : streamStats?.renderMode === "still-png"
+          ? "Relay · Lossless"
+          : streamStats?.renderMode === "avc"
+            ? "Relay · H.264"
+            : streamStats?.renderMode === "jpeg"
+              ? "Relay · JPEG"
+              : null;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-background">
@@ -316,6 +325,25 @@ export function SurfacePanel(props: {
         </div>
 
         <div className="flex items-center gap-1 [-webkit-app-region:no-drag]">
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  onClick={() => setPreferredFps(preferredFps === 60 ? 120 : 60)}
+                />
+              }
+            >
+              {`${preferredFps}fps`}
+            </TooltipTrigger>
+            <TooltipPopup side="bottom">
+              {preferredFps === 120
+                ? gt("120fps high-refresh mode: click for 60fps")
+                : gt("60fps standard mode: click for 120fps high-refresh")}
+            </TooltipPopup>
+          </Tooltip>
+
           <Tooltip>
             <TooltipTrigger
               render={
@@ -460,8 +488,15 @@ export function SurfacePanel(props: {
         </div>
       </div>
 
-      {session.windows.length > 1 ? (
+      {session.target.kind === "app" && session.windows.length >= 1 ? (
         <div className="flex items-center gap-1 overflow-x-auto border-b border-border/50 bg-muted/25 px-2.5 py-1">
+          <Button
+            size="xs"
+            variant={session.activeWindowId === null ? "secondary" : "ghost"}
+            onClick={() => void handleSelectWindow(null)}
+          >
+            <T>App + Menus</T>
+          </Button>
           {session.windows.map((win) => {
             const isSelected = win.windowId === session.activeWindowId;
             const label = win.title.trim() || session.title;
@@ -523,6 +558,7 @@ export function SurfacePanel(props: {
             access={access}
             viewOnly={session.viewOnly}
             scaleMode={scaleMode}
+            preferredFps={preferredFps}
             geometryWidth={session.geometry.width}
             geometryHeight={session.geometry.height}
             geometryScaleFactor={session.geometry.scaleFactor}

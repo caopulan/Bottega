@@ -11,13 +11,16 @@ import {
   PEER_LINK_SURFACE_STREAM_ROUTE,
   REMOTE_SURFACE_FILES_ROUTE,
   REMOTE_SURFACE_STREAM_ROUTE,
+  REMOTE_SURFACE_WEBRTC_ROUTE,
   type RemoteSurfaceError,
+  RemoteSurfaceWebRtcOfferInput,
 } from "@renaissancemind/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as Socket from "effect/socket/Socket";
@@ -309,6 +312,45 @@ const handleClientStream = Effect.fn("SurfaceHttp.clientStream")(function* (
   return HttpServerResponse.empty();
 });
 
+const decodeWebRtcOfferInput = Schema.decodeUnknownEffect(RemoteSurfaceWebRtcOfferInput);
+
+function isLoopbackHost(hostHeader: string | undefined): boolean {
+  if (!hostHeader) return false;
+  const trimmed = hostHeader.trim().toLowerCase();
+  return (
+    trimmed === "localhost" ||
+    trimmed.startsWith("localhost:") ||
+    trimmed === "127.0.0.1" ||
+    trimmed.startsWith("127.0.0.1:") ||
+    trimmed === "[::1]" ||
+    trimmed.startsWith("[::1]:")
+  );
+}
+
+const handleClientWebRtc = Effect.fn("SurfaceHttp.clientWebRtc")(function* (
+  surfaceService: SurfaceService.SurfaceService["Service"],
+) {
+  const request = yield* HttpServerRequest.HttpServerRequest;
+  yield* authenticateMediaRequest(AuthOrchestrationReadScope);
+  const rawBody = yield* Effect.orElseSucceed(request.json, () => null);
+  const decoded = yield* decodeWebRtcOfferInput(rawBody).pipe(Effect.option);
+  if (decoded._tag === "None") {
+    return refusal(400, "invalid_webrtc_offer");
+  }
+  const allowLoopback =
+    decoded.value.allowLoopback === true && isLoopbackHost(request.headers.host);
+  const result = yield* surfaceService
+    .negotiateWebRtc({
+      ...decoded.value,
+      allowLoopback,
+    })
+    .pipe(Effect.result);
+
+  return result._tag === "Success"
+    ? HttpServerResponse.jsonUnsafe(result.success, { headers: NO_STORE })
+    : surfaceErrorResponse(result.failure);
+});
+
 const handleClientFiles = Effect.fn("SurfaceHttp.clientFiles")(function* (
   surfaceService: SurfaceService.SurfaceService["Service"],
 ) {
@@ -504,6 +546,7 @@ export const layer = HttpRouter.use((router) =>
   Effect.gen(function* () {
     const surfaceService = yield* SurfaceService.SurfaceService;
     yield* router.add("GET", REMOTE_SURFACE_STREAM_ROUTE, handleClientStream(surfaceService));
+    yield* router.add("POST", REMOTE_SURFACE_WEBRTC_ROUTE, handleClientWebRtc(surfaceService));
     yield* router.add("POST", REMOTE_SURFACE_FILES_ROUTE, handleClientFiles(surfaceService));
     yield* router.add("GET", PEER_LINK_SURFACE_PEERS_ROUTE, handlePeerPeers(surfaceService));
     yield* router.add("POST", PEER_LINK_SURFACE_RPC_ROUTE, handlePeerRpc(surfaceService));

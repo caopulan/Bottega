@@ -22,6 +22,7 @@ import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as MacSurfaceHost from "./MacSurfaceHost.ts";
 import * as SurfaceService from "./SurfaceService.ts";
+import { parseTailRemoteCliPeers } from "./TailRemoteCli.ts";
 
 const macA = EnvironmentId.make("env-mac-a");
 const macB = EnvironmentId.make("env-mac-b");
@@ -128,6 +129,32 @@ function makeHostLayer(label: string, actionsLog: Array<string> = []) {
       return Effect.succeed({ ok: true, appliedMode: "ax" as const });
     },
     writeClipboard: () => Effect.succeed(true),
+    rtcCapabilities: Effect.succeed({
+      supported: true,
+      codecs: ["H265" as const, "H264" as const],
+      tailscaleIps: ["100.100.1.3"],
+      lanIps: ["192.168.1.20"],
+      candidateIps: ["100.100.1.3", "192.168.1.20"],
+      supportedFrameRates: [30, 60, 90, 120],
+    }),
+    negotiateWebRtc: (input) => {
+      actionsLog.push(
+        `rtcOffer:${label}:${input.target.kind}:${input.activeWindowId ?? "all"}:loopback=${Boolean(input.includeLoopback)}`,
+      );
+      return Effect.succeed({
+        rtcSessionId: `rtc-${label}-1`,
+        answerSdp: "v=0\r\no=- 1 1 IN IP4 100.100.1.3\r\ns=-\r\n",
+        codec: input.preferredCodec ?? ("H265" as const),
+        fps: input.fps ?? 60,
+        candidateIps: ["100.100.1.3", "192.168.1.20"],
+        tailscaleIps: ["100.100.1.3"],
+        udpPort: 54120,
+      });
+    },
+    closeWebRtcSession: (rtcSessionId) =>
+      Effect.sync(() => {
+        actionsLog.push(`rtcClose:${label}:${rtcSessionId}`);
+      }),
     stopAllStreams: Effect.sync(() => {
       actionsLog.push(`stopAll:${label}`);
     }),
@@ -264,13 +291,24 @@ describe("SurfaceService", () => {
             threadId: thread1,
           });
           expect(session.windows).toHaveLength(2);
-          expect(session.activeWindowId).toBe("MacBook Pro-win-1");
+          expect(session.activeWindowId).toBeNull();
+          expect(session.geometry.width).toBe(1280);
+          expect(session.geometry.height).toBe(800);
 
           const switched = yield* surfaces.selectWindow({
             sessionId: session.sessionId,
             windowId: "MacBook Pro-win-2",
           });
           expect(switched.activeWindowId).toBe("MacBook Pro-win-2");
+          expect(switched.geometry.width).toBe(800);
+          expect(switched.geometry.height).toBe(600);
+
+          const restoredAppLevel = yield* surfaces.selectWindow({
+            sessionId: session.sessionId,
+            windowId: null,
+          });
+          expect(restoredAppLevel.activeWindowId).toBeNull();
+          expect(restoredAppLevel.geometry.width).toBe(1280);
 
           const inspectResult = yield* surfaces.snapshot({
             sessionId: session.sessionId,
@@ -456,10 +494,57 @@ describe("SurfaceService", () => {
           const stateC = yield* serviceC.state;
           expect(stateC.sessions).toHaveLength(1);
 
+          const rtcAnswer = yield* serviceA.negotiateWebRtc({
+            sessionId: relayedSession.sessionId,
+            offerSdp:
+              "v=0\r\no=- 100 1 IN IP4 127.0.0.1\r\ns=-\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\n",
+            fps: 120,
+            preferredCodec: "H265",
+            allowLoopback: true,
+          });
+          expect(rtcAnswer.codec).toBe("H265");
+          expect(rtcAnswer.fps).toBe(120);
+          expect(rtcAnswer.tailscaleIps).toEqual(["100.100.1.3"]);
+          expect(actionsLog).toContain("rtcOffer:Office Mac Studio:app:all:loopback=false");
+
           yield* serviceA.close({ sessionId: relayedSession.sessionId });
+          expect(actionsLog).toContain("rtcClose:Office Mac Studio:rtc-Office Mac Studio-1");
           expect((yield* serviceA.state).sessions).toEqual([]);
           expect((yield* serviceC.state).sessions).toEqual([]);
         }),
       ),
   );
+
+  it("parses external TailRemote CLI peer discovery output across direct, DERP, and offline nodes", () => {
+    const parsed = parseTailRemoteCliPeers(`
+Status:   Not running
+Peers:
+  Office-Studio (macos, online, direct 4ms): https://office-studio.tail123.ts.net:7443
+  Win-Workstation (windows, online, relay:tok 38ms): https://win-ws.tail123.ts.net:7443
+  Sleeping-Mini (macos, offline)
+`);
+    expect(parsed).toEqual([
+      {
+        name: "Office-Studio",
+        os: "macos",
+        online: true,
+        networkPath: "direct",
+        latencyMs: 4,
+        url: "https://office-studio.tail123.ts.net:7443",
+      },
+      {
+        name: "Win-Workstation",
+        os: "windows",
+        online: true,
+        networkPath: "relay:tok",
+        latencyMs: 38,
+        url: "https://win-ws.tail123.ts.net:7443",
+      },
+      {
+        name: "Sleeping-Mini",
+        os: "macos",
+        online: false,
+      },
+    ]);
+  });
 });

@@ -34,8 +34,13 @@ import {
   type RemoteSurfaceSetInputModeInput,
   type RemoteSurfaceSnapshotInput,
   type RemoteSurfaceSnapshotResult,
+  type RemoteSurfaceTailRemoteAction,
+  type RemoteSurfaceTailRemoteCommandInput,
+  type RemoteSurfaceTailRemoteCommandResult,
   type RemoteSurfaceTarget,
   RemoteSurfaceUnavailableError,
+  type RemoteSurfaceWebRtcAnswerResult,
+  type RemoteSurfaceWebRtcOfferInput,
   type RemoteSurfaceWindowSummary,
   type ThreadId,
 } from "@renaissancemind/contracts";
@@ -55,6 +60,7 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as MacSurfaceHost from "./MacSurfaceHost.ts";
+import * as TailRemoteCli from "./TailRemoteCli.ts";
 
 const HUMAN_LEASE_TTL_MS = 6_000;
 
@@ -68,6 +74,8 @@ export interface PeerSurfaceRpcEnvelope {
     | "requestPermission"
     | "snapshot"
     | "act"
+    | "negotiateWebRtc"
+    | "tailRemote"
     | "getSession";
   readonly remainingHops: ReadonlyArray<EnvironmentId>;
   readonly payload: unknown;
@@ -126,6 +134,13 @@ export class SurfaceService extends Context.Service<
       input: RemoteSurfaceActInput,
       options?: { readonly agentThreadId?: ThreadId },
     ) => Effect.Effect<RemoteSurfaceActResult, RemoteSurfaceError>;
+    readonly negotiateWebRtc: (
+      input: RemoteSurfaceWebRtcOfferInput,
+    ) => Effect.Effect<RemoteSurfaceWebRtcAnswerResult, RemoteSurfaceError>;
+    readonly tailRemote: (
+      input: RemoteSurfaceTailRemoteCommandInput,
+      hopOverride?: ReadonlyArray<EnvironmentId>,
+    ) => Effect.Effect<RemoteSurfaceTailRemoteCommandResult, RemoteSurfaceError>;
     readonly handlePeerRpc: (
       envelope: PeerSurfaceRpcEnvelope,
     ) => Effect.Effect<unknown, RemoteSurfaceError>;
@@ -163,6 +178,32 @@ interface MutableSessionRecord {
   session: RemoteSurfaceSession;
   humanLeaseViewerId: string | null;
   humanLeaseExpiresAt: number;
+  rtcSessionIds: Set<string>;
+}
+
+function computeAppWindowsGeometry(
+  windows: ReadonlyArray<RemoteSurfaceWindowSummary>,
+): { readonly width: number; readonly height: number; readonly scaleFactor: number } | null {
+  const onScreen = windows.filter((w) => w.onScreen);
+  const pool = onScreen.length > 0 ? onScreen : windows;
+  if (pool.length === 0) return null;
+  let minX = Number.POSITIVE_INFINITY;
+  let minY = Number.POSITIVE_INFINITY;
+  let maxX = Number.NEGATIVE_INFINITY;
+  let maxY = Number.NEGATIVE_INFINITY;
+  let maxScale = 1;
+  for (const w of pool) {
+    minX = Math.min(minX, w.bounds.x);
+    minY = Math.min(minY, w.bounds.y);
+    maxX = Math.max(maxX, w.bounds.x + w.bounds.width);
+    maxY = Math.max(maxY, w.bounds.y + w.bounds.height);
+    maxScale = Math.max(maxScale, w.scaleFactor);
+  }
+  return {
+    width: Math.max(64, Math.round(maxX - minX)),
+    height: Math.max(64, Math.round(maxY - minY)),
+    scaleFactor: maxScale,
+  };
 }
 
 function sanitizeFileName(raw: string): string {
@@ -468,10 +509,10 @@ export const layer = Layer.effect(
               const prevIds = rec.session.windows.map((w) => `${w.windowId}:${w.title}`).join("|");
               const nextIds = matchingWindows.map((w) => `${w.windowId}:${w.title}`).join("|");
               const nextActive =
-                rec.session.activeWindowId &&
+                rec.session.activeWindowId !== null &&
                 matchingWindows.some((w) => w.windowId === rec.session.activeWindowId)
                   ? rec.session.activeWindowId
-                  : (matchingWindows[0]?.windowId ?? null);
+                  : null;
 
               if (
                 prevIds !== nextIds ||
@@ -481,8 +522,17 @@ export const layer = Layer.effect(
                 Boolean(rec.session.permissions.screenLocked) !==
                   Boolean(cat.value.permissions.screenLocked)
               ) {
-                const activeWin =
-                  matchingWindows.find((w) => w.windowId === nextActive) ?? matchingWindows[0];
+                const pinnedWin =
+                  nextActive !== null
+                    ? matchingWindows.find((w) => w.windowId === nextActive)
+                    : undefined;
+                const appGeo = pinnedWin
+                  ? {
+                      width: Math.max(1, Math.round(pinnedWin.bounds.width)),
+                      height: Math.max(1, Math.round(pinnedWin.bounds.height)),
+                      scaleFactor: pinnedWin.scaleFactor,
+                    }
+                  : computeAppWindowsGeometry(matchingWindows);
                 rec.session = {
                   ...rec.session,
                   permissions: cat.value.permissions,
@@ -490,12 +540,12 @@ export const layer = Layer.effect(
                   activeWindowId: nextActive,
                   viewOnly,
                   status: nextStatus,
-                  ...(activeWin
+                  ...(appGeo
                     ? {
                         geometry: {
-                          width: Math.max(1, Math.round(activeWin.bounds.width)),
-                          height: Math.max(1, Math.round(activeWin.bounds.height)),
-                          scaleFactor: activeWin.scaleFactor,
+                          width: appGeo.width,
+                          height: appGeo.height,
+                          scaleFactor: appGeo.scaleFactor,
                           revision: rec.session.geometry.revision + 1,
                         },
                       }
@@ -709,6 +759,7 @@ export const layer = Layer.effect(
     const resolveHopPathTo = Effect.fn("SurfaceService.resolveHopPathTo")(function* (
       targetEnvironmentId: EnvironmentId | undefined,
       hopOverride?: ReadonlyArray<EnvironmentId>,
+      options?: { readonly allowUnsupportedHost?: boolean },
     ): Effect.fn.Return<
       { readonly hopPath: ReadonlyArray<EnvironmentId>; readonly label: string },
       RemoteSurfaceError
@@ -734,12 +785,12 @@ export const layer = Layer.effect(
           reason: match.reason ?? `Machine "${match.label}" is currently unreachable.`,
         });
       }
-      if (!match.supported) {
+      if (!options?.allowUnsupportedHost && !match.supported) {
         return yield* new RemoteSurfaceUnavailableError({
           reason: match.reason ?? `Machine "${match.label}" does not support Remote Apps & Screen.`,
         });
       }
-      if (!match.enabled) {
+      if (!options?.allowUnsupportedHost && !match.enabled) {
         return yield* new RemoteSurfacePermissionDeniedError({
           permission: "disabled",
           reason: `Remote Apps & Screen is turned off on "${match.label}".`,
@@ -750,7 +801,9 @@ export const layer = Layer.effect(
 
     const catalog: SurfaceService["Service"]["catalog"] = Effect.fn("SurfaceService.catalog")(
       function* (input, hopOverride) {
-        const route = yield* resolveHopPathTo(input.targetEnvironmentId, hopOverride);
+        const route = yield* resolveHopPathTo(input.targetEnvironmentId, hopOverride, {
+          allowUnsupportedHost: true,
+        });
         if (route.hopPath.length > 0) {
           const remote = yield* callPeerRpc<RemoteSurfaceCatalog>(route.hopPath, "catalog", {
             ...input,
@@ -768,6 +821,7 @@ export const layer = Layer.effect(
 
         const selfLabel = yield* readSelfLabel;
         const policy = yield* readPolicy;
+        const tailRemote = yield* TailRemoteCli.readTailRemoteStatus(http, host.hostPlatform);
         if (!host.supported) {
           return {
             environmentId: selfId,
@@ -781,6 +835,7 @@ export const layer = Layer.effect(
             apps: [],
             windows: [],
             displays: [],
+            tailRemote,
           };
         }
 
@@ -815,6 +870,7 @@ export const layer = Layer.effect(
           apps,
           windows,
           displays,
+          tailRemote,
         };
       },
     );
@@ -867,6 +923,7 @@ export const layer = Layer.effect(
             session: localMirror,
             humanLeaseViewerId: null,
             humanLeaseExpiresAt: 0,
+            rtcSessionIds: new Set(),
           });
           yield* publishState;
           return localMirror;
@@ -1001,12 +1058,13 @@ export const layer = Layer.effect(
               (a) => a.appId.toLowerCase() === targetAppId,
             )?.iconDataUrl;
           }
-          const primary = windows[0];
-          if (primary) {
-            activeWindowId = primary.windowId;
-            width = Math.max(1, Math.round(primary.bounds.width));
-            height = Math.max(1, Math.round(primary.bounds.height));
-            scaleFactor = primary.scaleFactor;
+          // Keep activeWindowId null by default so App-level sessions composite all windows, menus, popovers, and sheets.
+          activeWindowId = null;
+          const unionGeo = computeAppWindowsGeometry(windows);
+          if (unionGeo) {
+            width = unionGeo.width;
+            height = unionGeo.height;
+            scaleFactor = unionGeo.scaleFactor;
           }
         } else if (resolvedTarget.kind === "window") {
           const winId = resolvedTarget.windowId;
@@ -1097,6 +1155,7 @@ export const layer = Layer.effect(
           session,
           humanLeaseViewerId: null,
           humanLeaseExpiresAt: 0,
+          rtcSessionIds: new Set(),
         });
         yield* publishState;
         return session;
@@ -1115,6 +1174,17 @@ export const layer = Layer.effect(
       }
       return Effect.succeed(rec);
     };
+
+    const closeRecordRtcSessions = Effect.fn("SurfaceService.closeRecordRtcSessions")(function* (
+      rec: MutableSessionRecord,
+    ) {
+      if (!host.supported || rec.rtcSessionIds.size === 0) return;
+      const ids = [...rec.rtcSessionIds];
+      rec.rtcSessionIds.clear();
+      for (const rtcId of ids) {
+        yield* host.closeWebRtcSession(rtcId).pipe(Effect.ignore);
+      }
+    });
 
     const selectWindow: SurfaceService["Service"]["selectWindow"] = Effect.fn(
       "SurfaceService.selectWindow",
@@ -1142,7 +1212,34 @@ export const layer = Layer.effect(
         return rec.session;
       }
 
+      yield* closeRecordRtcSessions(rec);
       const cat = yield* host.catalog({ includeInstalled: false, includeIcons: false });
+
+      if (input.windowId === null) {
+        const appWindows =
+          rec.session.target.kind === "app"
+            ? cat.windows.filter(
+                (w) =>
+                  rec.session.target.kind === "app" &&
+                  w.appId.toLowerCase() === rec.session.target.appId.toLowerCase(),
+              )
+            : rec.session.windows;
+        const unionGeo = computeAppWindowsGeometry(appWindows);
+        rec.session = {
+          ...rec.session,
+          activeWindowId: null,
+          windows: appWindows,
+          geometry: {
+            width: unionGeo?.width ?? rec.session.geometry.width,
+            height: unionGeo?.height ?? rec.session.geometry.height,
+            scaleFactor: unionGeo?.scaleFactor ?? rec.session.geometry.scaleFactor,
+            revision: rec.session.geometry.revision + 1,
+          },
+        };
+        yield* publishState;
+        return rec.session;
+      }
+
       const win = cat.windows.find((w) => w.windowId === input.windowId);
       if (!win) {
         return yield* new RemoteSurfaceNotFoundError({
@@ -1209,6 +1306,7 @@ export const layer = Layer.effect(
         for (const rec of toClose) {
           sessions.delete(rec.session.sessionId);
           cleanupSessionStaging(rec.session.sessionId);
+          yield* closeRecordRtcSessions(rec);
           if (rec.session.hopPath.length > 0 && rec.session.upstreamSessionId) {
             yield* callPeerRpc(rec.session.hopPath, "close", {
               sessionId: rec.session.upstreamSessionId,
@@ -1407,6 +1505,83 @@ export const layer = Layer.effect(
       },
     );
 
+    const negotiateWebRtc: SurfaceService["Service"]["negotiateWebRtc"] = Effect.fn(
+      "SurfaceService.negotiateWebRtc",
+    )(function* (input) {
+      const rec = yield* getRecord(input.sessionId);
+      if (rec.session.hopPath.length > 0 && rec.session.upstreamSessionId) {
+        return yield* callPeerRpc<RemoteSurfaceWebRtcAnswerResult>(
+          rec.session.hopPath,
+          "negotiateWebRtc",
+          {
+            ...input,
+            sessionId: rec.session.upstreamSessionId,
+            allowLoopback: false,
+          },
+        );
+      }
+
+      const policy = yield* readPolicy;
+      if (!policy.enabled) {
+        return yield* new RemoteSurfacePermissionDeniedError({
+          permission: "disabled",
+          reason: "Remote Apps & Screen is turned off on this machine.",
+        });
+      }
+      if (!host.supported) {
+        return yield* new RemoteSurfaceUnavailableError({
+          reason: host.unavailableReason ?? "WebRTC surface host is not supported on this machine.",
+        });
+      }
+
+      const negotiated = yield* host.negotiateWebRtc({
+        target: rec.session.target,
+        activeWindowId: rec.session.activeWindowId,
+        inputMode: rec.session.inputMode,
+        offerSdp: input.offerSdp,
+        fps: input.fps,
+        preferredCodec: input.preferredCodec,
+        maxBitrateMbps: input.maxBitrateMbps,
+        includeLoopback: input.allowLoopback !== false,
+      });
+      rec.rtcSessionIds.add(negotiated.rtcSessionId);
+
+      return {
+        rtcSessionId: negotiated.rtcSessionId,
+        answerSdp: negotiated.answerSdp,
+        codec: negotiated.codec,
+        fps: negotiated.fps,
+        candidateIps: [...negotiated.candidateIps],
+        tailscaleIps: [...negotiated.tailscaleIps],
+        udpPort: negotiated.udpPort,
+      };
+    });
+
+    const tailRemote: SurfaceService["Service"]["tailRemote"] = Effect.fn(
+      "SurfaceService.tailRemote",
+    )(function* (input, hopOverride) {
+      const route = yield* resolveHopPathTo(input.targetEnvironmentId, hopOverride, {
+        allowUnsupportedHost: true,
+      });
+      if (route.hopPath.length > 0) {
+        return yield* callPeerRpc<RemoteSurfaceTailRemoteCommandResult>(
+          route.hopPath,
+          "tailRemote",
+          {
+            action: input.action,
+          },
+        );
+      }
+      const policy = yield* readPolicy;
+      if (!policy.enabled && input.action.kind !== "status" && input.action.kind !== "stop") {
+        return yield* new RemoteSurfacePermissionDeniedError({
+          permission: "disabled",
+          reason: "Remote Apps & Screen is turned off on this machine.",
+        });
+      }
+      return yield* TailRemoteCli.executeTailRemoteAction(http, host.hostPlatform, input.action);
+    });
+
     const handlePeerRpc: SurfaceService["Service"]["handlePeerRpc"] = Effect.fn(
       "SurfaceService.handlePeerRpc",
     )(function* (envelope) {
@@ -1440,6 +1615,15 @@ export const layer = Layer.effect(
             typeof payload.agentThreadId === "string"
               ? { agentThreadId: payload.agentThreadId as ThreadId }
               : undefined,
+          );
+        case "negotiateWebRtc":
+          return yield* negotiateWebRtc(payload as RemoteSurfaceWebRtcOfferInput);
+        case "tailRemote":
+          return yield* tailRemote(
+            {
+              action: payload.action as RemoteSurfaceTailRemoteAction,
+            },
+            [],
           );
         case "getSession": {
           const rec = yield* getRecord(String(payload.sessionId ?? ""));
@@ -1722,6 +1906,8 @@ export const layer = Layer.effect(
       configure,
       snapshot,
       act,
+      negotiateWebRtc,
+      tailRemote,
       handlePeerRpc,
       resolveStreamUpstream,
       resolvePeerStreamUpstream,

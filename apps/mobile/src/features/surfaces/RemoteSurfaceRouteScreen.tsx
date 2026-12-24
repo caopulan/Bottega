@@ -9,6 +9,7 @@ import {
   type RemoteSurfacePeerNode,
   type RemoteSurfacePermissionKind,
   type RemoteSurfaceSession,
+  type RemoteSurfaceTailRemoteAction,
   type RemoteSurfaceTarget,
 } from "@renaissancemind/contracts";
 import { useIsFocused, useNavigation, type StaticScreenProps } from "@react-navigation/native";
@@ -19,6 +20,7 @@ import { msg, T, useGT, useMessages } from "gt-react-native";
 import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
 import {
   KeyboardAvoidingView,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -254,26 +256,42 @@ function RemoteSurfaceScreen({
           },
         ]
       : []),
-    ...(activeSession.windows.length > 1
+    ...(activeSession.target.kind === "app" && activeSession.windows.length >= 1
       ? [
           {
             id: "windows",
             title: gt("Windows"),
             inline: true,
-            items: activeSession.windows.map((win) => ({
-              id: `win:${win.windowId}`,
-              title: win.title || win.appName,
-              selected: win.windowId === activeSession.activeWindowId,
-              onPress: () => {
-                void selectWindow({
-                  environmentId,
-                  input: {
-                    sessionId: activeSession.sessionId,
-                    windowId: win.windowId,
-                  },
-                });
+            items: [
+              {
+                id: "win:all-app",
+                title: gt("App + Menus"),
+                selected: activeSession.activeWindowId === null,
+                onPress: () => {
+                  void selectWindow({
+                    environmentId,
+                    input: {
+                      sessionId: activeSession.sessionId,
+                      windowId: null,
+                    },
+                  });
+                },
               },
-            })),
+              ...activeSession.windows.map((win) => ({
+                id: `win:${win.windowId}`,
+                title: win.title || win.appName,
+                selected: win.windowId === activeSession.activeWindowId,
+                onPress: () => {
+                  void selectWindow({
+                    environmentId,
+                    input: {
+                      sessionId: activeSession.sessionId,
+                      windowId: win.windowId,
+                    },
+                  });
+                },
+              })),
+            ],
           },
         ]
       : []),
@@ -550,11 +568,15 @@ function RemoteSurfaceLauncher(props: {
   const [catalog, setCatalog] = useState<RemoteSurfaceCatalog | null>(null);
   const [loading, setLoading] = useState(true);
   const [openingKey, setOpeningKey] = useState<string | null>(null);
+  const [tailRemoteBusy, setTailRemoteBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const fetchPeers = useAtomCommand(remoteSurfaceEnvironment.peers, { reportFailure: false });
   const fetchCatalog = useAtomCommand(remoteSurfaceEnvironment.catalog, { reportFailure: false });
   const openSurface = useAtomCommand(remoteSurfaceEnvironment.open, { reportFailure: false });
+  const tailRemoteCmd = useAtomCommand(remoteSurfaceEnvironment.tailRemote, {
+    reportFailure: false,
+  });
   const requestPermission = useAtomCommand(remoteSurfaceEnvironment.requestPermission, {
     reportFailure: false,
   });
@@ -629,6 +651,28 @@ function RemoteSurfaceLauncher(props: {
       return;
     }
     props.onSelectSession(result.value.sessionId);
+  };
+
+  const handleTailRemoteAction = async (action: RemoteSurfaceTailRemoteAction) => {
+    if (!props.canOperate || tailRemoteBusy) return;
+    setTailRemoteBusy(true);
+    setError(null);
+    const res = await tailRemoteCmd({
+      environmentId: props.environmentId,
+      input: {
+        ...(targetEnvironmentId === props.environmentId ? {} : { targetEnvironmentId }),
+        action,
+      },
+    });
+    setTailRemoteBusy(false);
+    if (res._tag === "Failure") {
+      setError(
+        errorDisplayMessage(squashAtomCommandFailure(res), messages) ??
+          gt("TailRemote command failed."),
+      );
+      return;
+    }
+    refreshSelectedMachine(targetEnvironmentId);
   };
 
   const handleGrantPermission = async (permission: RemoteSurfacePermissionKind) => {
@@ -829,6 +873,106 @@ function RemoteSurfaceLauncher(props: {
                 />
               ) : null}
             </View>
+          </View>
+        ) : null}
+
+        {catalog?.tailRemote?.installed ? (
+          <View className="gap-3 rounded-2xl border border-subtle-strong bg-subtle p-4">
+            <View className="flex-row items-center justify-between gap-2">
+              <AppText className="font-t3-medium text-sm text-foreground">TailRemote</AppText>
+              <AppText className="text-xs text-foreground-muted">
+                {catalog.tailRemote.running ? gt("Running") : gt("Stopped")}
+              </AppText>
+            </View>
+            {props.canOperate ? (
+              <View className="flex-row flex-wrap gap-2">
+                {catalog.tailRemote.running &&
+                (catalog.tailRemote.url ?? catalog.tailRemote.directUrl) ? (
+                  <Button
+                    label={gt("Open Viewer")}
+                    tone="secondary"
+                    onPress={() => {
+                      const targetUrl = catalog.tailRemote?.url ?? catalog.tailRemote?.directUrl;
+                      if (targetUrl) void Linking.openURL(targetUrl);
+                    }}
+                  />
+                ) : null}
+                {catalog.tailRemote.displays.some((d) => d.isVirtual) ? (
+                  <Button
+                    label={gt("Remove Virtual Screen")}
+                    tone="secondary"
+                    disabled={tailRemoteBusy}
+                    onPress={() => void handleTailRemoteAction({ kind: "removeVirtualDisplay" })}
+                  />
+                ) : (
+                  <Button
+                    label={gt("+ HiDPI Virtual Screen")}
+                    tone="secondary"
+                    disabled={tailRemoteBusy}
+                    onPress={() =>
+                      void handleTailRemoteAction({
+                        kind: "addVirtualDisplay",
+                        width: 1920,
+                        height: 1080,
+                        hiDpi: true,
+                      })
+                    }
+                  />
+                )}
+                <Button
+                  label={catalog.tailRemote.running ? gt("Stop Host") : gt("Start Host")}
+                  tone="secondary"
+                  disabled={tailRemoteBusy}
+                  onPress={() =>
+                    void handleTailRemoteAction(
+                      catalog.tailRemote?.running
+                        ? { kind: "stop" }
+                        : { kind: "start", headless: true },
+                    )
+                  }
+                />
+              </View>
+            ) : null}
+            {catalog.tailRemote.peers.length > 0 ? (
+              <View className="gap-2 pt-1">
+                {catalog.tailRemote.peers.map((trPeer) => (
+                  <View
+                    key={trPeer.name}
+                    className="flex-row items-center justify-between gap-2 rounded-xl border border-subtle-strong px-3 py-2"
+                  >
+                    <View className="min-w-0 flex-1">
+                      <AppText numberOfLines={1} className="font-t3-medium text-xs text-foreground">
+                        {trPeer.name}
+                      </AppText>
+                      <AppText numberOfLines={1} className="text-xs text-foreground-muted">
+                        {trPeer.online ? (trPeer.networkPath ?? gt("online")) : gt("offline")}
+                      </AppText>
+                    </View>
+                    {trPeer.online && trPeer.url ? (
+                      <Button
+                        label={gt("Open")}
+                        tone="secondary"
+                        onPress={() => {
+                          if (trPeer.url) void Linking.openURL(trPeer.url);
+                        }}
+                      />
+                    ) : props.canOperate ? (
+                      <Button
+                        label={gt("Wake")}
+                        tone="secondary"
+                        disabled={tailRemoteBusy}
+                        onPress={() =>
+                          void handleTailRemoteAction({
+                            kind: "wake",
+                            target: trPeer.macAddress ?? trPeer.name,
+                          })
+                        }
+                      />
+                    ) : null}
+                  </View>
+                ))}
+              </View>
+            ) : null}
           </View>
         ) : null}
 

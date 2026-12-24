@@ -17,6 +17,7 @@ final class SurfaceCaptureSession: NSObject, SCStreamDelegate, SCStreamOutput {
 
     private(set) var targetPid: pid_t?
     private(set) var activeWindowId: UInt32?
+    private(set) var activeDisplay: SCDisplay?
     private(set) var liveBounds: CGRect = CGRect(x: 0, y: 0, width: 1280, height: 800)
     private(set) var scaleFactor: Double = 2.0
     private(set) var codedWidth: Int = 1280
@@ -31,6 +32,7 @@ final class SurfaceCaptureSession: NSObject, SCStreamDelegate, SCStreamOutput {
     private var maxInFlightWindow: UInt32 = 8
     private var latestPixelBuffer: CVPixelBuffer?
     private var idlePolishTimer: DispatchWorkItem?
+    private var appViewportTimer: DispatchSourceTimer?
     private var idlePolishedForSeq: UInt32 = 0
 
     var sendBinaryFrame: ((Data) -> Void)?
@@ -50,39 +52,16 @@ final class SurfaceCaptureSession: NSObject, SCStreamDelegate, SCStreamOutput {
             return
         }
 
-        let shareable = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false)
-        let filter: SCContentFilter
-
-        if targetKind == "display" {
-            let chosen = shareable.displays.first(where: { String($0.displayID) == targetId })
-                ?? (targetId == "main" ? shareable.displays.first(where: { $0.displayID == CGMainDisplayID() }) : nil)
-                ?? shareable.displays.first
-            guard let display = chosen else {
-                throw NSError(domain: "SurfaceHost", code: 404, userInfo: [NSLocalizedDescriptionKey: "Display not found"])
-            }
-            filter = SCContentFilter(display: display, excludingWindows: [])
-            liveBounds = display.frame
-            scaleFactor = SurfaceCatalogService.scaleFactor(for: display.frame)
-        } else {
-            let chosenWindow: SCWindow?
-            if targetKind == "window", let wid = UInt32(targetId) {
-                chosenWindow = shareable.windows.first(where: { $0.windowID == wid })
-            } else {
-                chosenWindow = shareable.windows.first(where: {
-                    $0.owningApplication?.bundleIdentifier == targetId && $0.isOnScreen && $0.frame.width >= 140
-                }) ?? shareable.windows.first(where: {
-                    $0.owningApplication?.bundleIdentifier == targetId && $0.frame.width >= 140
-                })
-            }
-            guard let win = chosenWindow else {
-                throw NSError(domain: "SurfaceHost", code: 404, userInfo: [NSLocalizedDescriptionKey: "Target window not found"])
-            }
-            filter = SCContentFilter(desktopIndependentWindow: win)
-            targetPid = win.owningApplication?.processID
-            activeWindowId = win.windowID
-            liveBounds = win.frame
-            scaleFactor = max(1.0, min(2.0, Double(filter.pointPixelScale)))
-        }
+        let resolved = try await SurfaceCatalogService.resolveCaptureTarget(
+            targetKind: targetKind,
+            targetId: targetId
+        )
+        let filter = resolved.filter
+        targetPid = resolved.pid
+        activeWindowId = resolved.primaryWindowId
+        activeDisplay = resolved.display
+        liveBounds = resolved.globalBounds
+        scaleFactor = resolved.scaleFactor
 
         let dims = Self.computeCodedDimensions(points: liveBounds.size, scale: scaleFactor)
         codedWidth = dims.width
@@ -99,8 +78,11 @@ final class SurfaceCaptureSession: NSObject, SCStreamDelegate, SCStreamOutput {
         let cfg = SCStreamConfiguration()
         cfg.width = codedWidth
         cfg.height = codedHeight
+        if let sourceRect = resolved.displayLocalSourceRect {
+            cfg.sourceRect = sourceRect
+        }
         cfg.pixelFormat = kCVPixelFormatType_32BGRA
-        cfg.minimumFrameInterval = CMTime(value: 1, timescale: 30)
+        cfg.minimumFrameInterval = CMTime(value: 1, timescale: 60)
         cfg.queueDepth = 3
         cfg.capturesAudio = false
         cfg.showsCursor = targetKind == "display"
@@ -112,6 +94,10 @@ final class SurfaceCaptureSession: NSObject, SCStreamDelegate, SCStreamOutput {
         try scStream.addStreamOutput(self, type: .screen, sampleHandlerQueue: workQueue)
         stream = scStream
         try await scStream.startCapture()
+
+        if targetKind == "app", resolved.scApp != nil, resolved.display != nil {
+            startAppViewportMonitor()
+        }
 
         if preferJpeg {
             emitStreamConfig(codec: "jpeg", avcC: nil)
@@ -175,9 +161,64 @@ final class SurfaceCaptureSession: NSObject, SCStreamDelegate, SCStreamOutput {
         }
     }
 
+    private func startAppViewportMonitor() {
+        let timer = DispatchSource.makeTimerSource(queue: workQueue)
+        timer.schedule(deadline: .now() + .milliseconds(250), repeating: .milliseconds(250))
+        timer.setEventHandler { [weak self] in
+            guard let self, !self.closed,
+                  let pid = self.targetPid,
+                  let display = self.activeDisplay,
+                  let scStream = self.stream else { return }
+            guard let next = SurfaceCatalogService.computeAppUnionBoundsOnDisplay(
+                pid: pid,
+                displayFrame: display.frame
+            ) else { return }
+            let moved = abs(next.globalBounds.minX - self.liveBounds.minX) > 2
+                || abs(next.globalBounds.minY - self.liveBounds.minY) > 2
+            let resized = abs(next.globalBounds.width - self.liveBounds.width) > 3
+                || abs(next.globalBounds.height - self.liveBounds.height) > 3
+            guard moved || resized else { return }
+
+            self.liveBounds = next.globalBounds
+            if let wid = next.primaryWindowId {
+                self.activeWindowId = wid
+            }
+            self.geometryRevision &+= 1
+            let dims = Self.computeCodedDimensions(points: next.globalBounds.size, scale: self.scaleFactor)
+            let cfg = SCStreamConfiguration()
+            cfg.width = dims.width
+            cfg.height = dims.height
+            cfg.sourceRect = next.displayLocalRect
+            cfg.pixelFormat = kCVPixelFormatType_32BGRA
+            cfg.minimumFrameInterval = CMTime(value: 1, timescale: 60)
+            cfg.queueDepth = 3
+            cfg.capturesAudio = false
+            cfg.showsCursor = false
+            if #available(macOS 14.0, *) {
+                cfg.captureResolution = .best
+            }
+            scStream.updateConfiguration(cfg) { [weak self] err in
+                if err == nil {
+                    self?.forceNextKeyframe = true
+                }
+            }
+            self.sendJsonControl?([
+                "type": "geometryChanged",
+                "pointWidth": Int(self.liveBounds.width.rounded()),
+                "pointHeight": Int(self.liveBounds.height.rounded()),
+                "scaleFactor": self.scaleFactor,
+                "geometryRevision": self.geometryRevision
+            ])
+        }
+        appViewportTimer = timer
+        timer.resume()
+    }
+
     func stop() {
         workQueue.sync {
             closed = true
+            appViewportTimer?.cancel()
+            appViewportTimer = nil
             idlePolishTimer?.cancel()
             idlePolishTimer = nil
             latestPixelBuffer = nil
@@ -214,7 +255,14 @@ final class SurfaceCaptureSession: NSObject, SCStreamDelegate, SCStreamOutput {
     }
 
     func refreshLiveGeometry() -> (bounds: CGRect, pid: pid_t?, windowId: UInt32?, revision: UInt32) {
-        if let wid = activeWindowId {
+        if targetKind == "app", let pid = targetPid, let display = activeDisplay {
+            if let union = SurfaceCatalogService.computeAppUnionBoundsOnDisplay(pid: pid, displayFrame: display.frame) {
+                liveBounds = union.globalBounds
+                if let wid = union.primaryWindowId {
+                    activeWindowId = wid
+                }
+            }
+        } else if let wid = activeWindowId {
             let raw = (CGWindowListCopyWindowInfo([.optionIncludingWindow], wid) as? [[CFString: Any]])?.first
             if let dict = raw?[kCGWindowBounds] as? NSDictionary,
                let rect = CGRect(dictionaryRepresentation: dict),
@@ -248,7 +296,8 @@ final class SurfaceCaptureSession: NSObject, SCStreamDelegate, SCStreamOutput {
             return
         }
 
-        if let contentRectDict = info[.contentRect] as? NSDictionary,
+        if targetKind == "window",
+           let contentRectDict = info[.contentRect] as? NSDictionary,
            let contentRect = CGRect(dictionaryRepresentation: contentRectDict),
            contentRect.width >= 32, contentRect.height >= 32 {
             if abs(contentRect.width - liveBounds.size.width) > 2 || abs(contentRect.height - liveBounds.size.height) > 2 {

@@ -126,12 +126,15 @@ export function SurfaceViewport(props: {
   readonly access: DeviceHubAccess | null;
   readonly viewOnly: boolean;
   readonly scaleMode: "fit" | "actual";
+  readonly preferredFps?: 60 | 120;
   readonly geometryWidth: number;
   readonly geometryHeight: number;
   readonly geometryScaleFactor: number;
   readonly onStatsChange?: (stats: RemoteSurfaceStreamStats) => void;
 }) {
   const gt = useGT();
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const imeInputRef = useRef<HTMLTextAreaElement | null>(null);
   const streamRef = useRef<RemoteSurfaceStreamClient | null>(null);
@@ -141,7 +144,11 @@ export function SurfaceViewport(props: {
 
   const [stats, setStats] = useState<RemoteSurfaceStreamStats>({
     connected: false,
+    transport: "connecting",
+    networkPath: null,
     renderMode: "connecting",
+    fps: props.preferredFps ?? 60,
+    rttMs: null,
     width: props.geometryWidth,
     height: props.geometryHeight,
     scaleFactor: props.geometryScaleFactor,
@@ -163,18 +170,21 @@ export function SurfaceViewport(props: {
     props.onStatsChange?.(next);
   });
 
-  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- connects the WebCodecs/JPEG binary stream to the canvas DOM element
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- connects the P2P WebRTC video / WS fallback canvas stream to the DOM elements
   useEffect(() => {
     const canvas = canvasRef.current;
+    const video = videoRef.current;
     const access = props.access;
     if (!canvas || !access) return;
 
     const client = createRemoteSurfaceStreamClient({
       canvas,
+      video,
       sessionId: props.sessionId,
       viewerId,
       access,
       interactive: !props.viewOnly,
+      preferredFps: props.preferredFps ?? 60,
       renewAccess: () => renewRemoteSurfaceStreamAccess(props.environmentId),
       onStats: (next) => {
         setStats(next);
@@ -188,7 +198,14 @@ export function SurfaceViewport(props: {
       }
       client.dispose();
     };
-  }, [props.access, props.environmentId, props.sessionId, props.viewOnly, viewerId]);
+  }, [
+    props.access,
+    props.environmentId,
+    props.preferredFps,
+    props.sessionId,
+    props.viewOnly,
+    viewerId,
+  ]);
 
   const sendEvent = (event: SurfaceClientControlEvent) => {
     if (props.viewOnly && event.type !== "ack" && event.type !== "ping") return;
@@ -196,9 +213,10 @@ export function SurfaceViewport(props: {
   };
 
   const computeNormalizedCoords = (clientX: number, clientY: number) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return null;
-    const rect = canvas.getBoundingClientRect();
+    const activeSurface = stats.transport === "webrtc" ? videoRef.current : canvasRef.current;
+    const target = activeSurface ?? stageRef.current;
+    if (!target) return null;
+    const rect = target.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return null;
     return {
       u: clamp01((clientX - rect.left) / rect.width),
@@ -208,7 +226,7 @@ export function SurfaceViewport(props: {
     };
   };
 
-  const handlePointerDown = (event: PointerEvent<HTMLCanvasElement>) => {
+  const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (props.viewOnly) return;
     const coords = computeNormalizedCoords(event.clientX, event.clientY);
     if (!coords) return;
@@ -229,7 +247,7 @@ export function SurfaceViewport(props: {
     });
   };
 
-  const handlePointerMove = (event: PointerEvent<HTMLCanvasElement>) => {
+  const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
     if (props.viewOnly) return;
     if (!pointerDownRef.current && event.buttons === 0) {
       const coords = computeNormalizedCoords(event.clientX, event.clientY);
@@ -257,7 +275,7 @@ export function SurfaceViewport(props: {
     });
   };
 
-  const handlePointerUp = (event: PointerEvent<HTMLCanvasElement>) => {
+  const handlePointerUp = (event: PointerEvent<HTMLDivElement>) => {
     if (props.viewOnly) return;
     pointerDownRef.current = false;
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
@@ -277,7 +295,7 @@ export function SurfaceViewport(props: {
     });
   };
 
-  const handleWheel = (event: WheelEvent<HTMLCanvasElement>) => {
+  const handleWheel = (event: WheelEvent<HTMLDivElement>) => {
     if (props.viewOnly) return;
     const coords = computeNormalizedCoords(event.clientX, event.clientY);
     if (!coords) return;
@@ -447,6 +465,19 @@ export function SurfaceViewport(props: {
     Math.round((stats.height || props.geometryHeight) / Math.max(1, stats.scaleFactor || 1)),
   );
 
+  const isWebRtcActive = stats.transport === "webrtc";
+  const surfaceStyle =
+    props.scaleMode === "actual"
+      ? { width: `${logicalWidth}px`, height: `${logicalHeight}px` }
+      : {
+          aspectRatio: `${stats.width || props.geometryWidth} / ${stats.height || props.geometryHeight}`,
+        };
+  const surfaceClassName = cn(
+    "rounded-md bg-black shadow-lg",
+    props.scaleMode === "fit" ? "max-h-full max-w-full object-contain" : "shrink-0",
+    props.viewOnly ? "cursor-default" : "cursor-crosshair",
+  );
+
   return (
     <div
       className={cn(
@@ -458,27 +489,28 @@ export function SurfaceViewport(props: {
       onDrop={handleDrop}
       onContextMenu={(event) => event.preventDefault()}
     >
-      <div className="relative flex max-h-full max-w-full items-center justify-center">
+      <div
+        ref={stageRef}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onWheel={handleWheel}
+        className="relative flex max-h-full max-w-full items-center justify-center"
+      >
+        <video
+          ref={videoRef}
+          muted
+          playsInline
+          autoPlay
+          style={surfaceStyle}
+          className={cn(surfaceClassName, isWebRtcActive ? "block" : "hidden")}
+        />
         <canvas
           ref={canvasRef}
           width={props.geometryWidth}
           height={props.geometryHeight}
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          onWheel={handleWheel}
-          style={
-            props.scaleMode === "actual"
-              ? { width: `${logicalWidth}px`, height: `${logicalHeight}px` }
-              : {
-                  aspectRatio: `${stats.width || props.geometryWidth} / ${stats.height || props.geometryHeight}`,
-                }
-          }
-          className={cn(
-            "rounded-md bg-black shadow-lg",
-            props.scaleMode === "fit" ? "max-h-full max-w-full object-contain" : "shrink-0",
-            props.viewOnly ? "cursor-default" : "cursor-crosshair",
-          )}
+          style={surfaceStyle}
+          className={cn(surfaceClassName, isWebRtcActive ? "hidden" : "block")}
         />
         <textarea
           ref={imeInputRef}
@@ -499,7 +531,7 @@ export function SurfaceViewport(props: {
         />
       </div>
 
-      {stats.framesReceived === 0 && stats.renderMode !== "closed" ? (
+      {!stats.connected && stats.framesReceived === 0 && stats.renderMode !== "closed" ? (
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 bg-background/60 backdrop-blur-xs">
           <Spinner className="size-5" />
           <span className="text-muted-foreground text-xs">

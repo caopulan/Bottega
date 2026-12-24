@@ -293,6 +293,8 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.surfaceConfigure]: AuthSettingsWriteScope,
   [WS_METHODS.surfaceSnapshot]: AuthOrchestrationReadScope,
   [WS_METHODS.surfaceAct]: AuthOrchestrationOperateScope,
+  [WS_METHODS.surfaceNegotiateWebRtc]: AuthOrchestrationReadScope,
+  [WS_METHODS.surfaceTailRemote]: AuthOrchestrationOperateScope,
   [WS_METHODS.subscribeSurfaceState]: AuthOrchestrationReadScope,
   [WS_METHODS.privatePushGetStatus]: AuthOrchestrationReadScope,
   [WS_METHODS.privatePushRegisterDevice]: AuthOrchestrationReadScope,

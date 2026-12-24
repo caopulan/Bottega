@@ -12,6 +12,7 @@ import { ExecutionEnvironmentPlatformOs } from "./environment.ts";
 
 export const REMOTE_SURFACE_HTTP_PREFIX = "/api/surfaces" as const;
 export const REMOTE_SURFACE_STREAM_ROUTE = `${REMOTE_SURFACE_HTTP_PREFIX}/stream` as const;
+export const REMOTE_SURFACE_WEBRTC_ROUTE = `${REMOTE_SURFACE_HTTP_PREFIX}/webrtc` as const;
 export const REMOTE_SURFACE_FILES_ROUTE = `${REMOTE_SURFACE_HTTP_PREFIX}/files` as const;
 
 const PEER_LINK_SURFACE_ROUTE_PREFIX = "/api/links/surfaces" as const;
@@ -172,6 +173,44 @@ export const RemoteSurfaceCatalogInput = Schema.Struct({
 });
 export type RemoteSurfaceCatalogInput = typeof RemoteSurfaceCatalogInput.Type;
 
+export const RemoteSurfaceTailRemotePeer = Schema.Struct({
+  name: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
+  os: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(64))),
+  online: Schema.Boolean,
+  networkPath: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(128))),
+  latencyMs: Schema.optionalKey(NonNegativeInt),
+  url: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(512))),
+  macAddress: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(64))),
+});
+export type RemoteSurfaceTailRemotePeer = typeof RemoteSurfaceTailRemotePeer.Type;
+
+export const RemoteSurfaceTailRemoteDisplay = Schema.Struct({
+  id: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
+  name: Schema.String.check(Schema.isMaxLength(256)),
+  width: NonNegativeInt,
+  height: NonNegativeInt,
+  hiDpi: Schema.Boolean,
+  isVirtual: Schema.Boolean,
+});
+export type RemoteSurfaceTailRemoteDisplay = typeof RemoteSurfaceTailRemoteDisplay.Type;
+
+export const RemoteSurfaceTailRemoteStatus = Schema.Struct({
+  installed: Schema.Boolean,
+  running: Schema.Boolean,
+  binaryPath: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(1024))),
+  deviceName: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(256))),
+  url: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(512))),
+  directEnabled: Schema.Boolean,
+  directUrl: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(512))),
+  screenRecording: Schema.Boolean,
+  accessibility: Schema.Boolean,
+  activeConnections: NonNegativeInt,
+  displays: Schema.Array(RemoteSurfaceTailRemoteDisplay),
+  peers: Schema.Array(RemoteSurfaceTailRemotePeer),
+  networkError: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(512))),
+});
+export type RemoteSurfaceTailRemoteStatus = typeof RemoteSurfaceTailRemoteStatus.Type;
+
 export const RemoteSurfaceCatalog = Schema.Struct({
   environmentId: EnvironmentId,
   label: Schema.String.check(Schema.isMaxLength(256)),
@@ -184,6 +223,7 @@ export const RemoteSurfaceCatalog = Schema.Struct({
   apps: Schema.Array(RemoteSurfaceAppSummary),
   windows: Schema.Array(RemoteSurfaceWindowSummary),
   displays: Schema.Array(RemoteSurfaceDisplaySummary),
+  tailRemote: Schema.optionalKey(RemoteSurfaceTailRemoteStatus),
 });
 export type RemoteSurfaceCatalog = typeof RemoteSurfaceCatalog.Type;
 
@@ -274,9 +314,82 @@ export type RemoteSurfaceOpenInput = typeof RemoteSurfaceOpenInput.Type;
 
 export const RemoteSurfaceSelectWindowInput = Schema.Struct({
   sessionId: RemoteSurfaceSessionId,
-  windowId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
+  windowId: Schema.NullOr(TrimmedNonEmptyString.check(Schema.isMaxLength(128))),
 });
 export type RemoteSurfaceSelectWindowInput = typeof RemoteSurfaceSelectWindowInput.Type;
+
+export const RemoteSurfaceWebRtcCodec = Schema.Literals(["H265", "H264"]);
+export type RemoteSurfaceWebRtcCodec = typeof RemoteSurfaceWebRtcCodec.Type;
+
+export const RemoteSurfaceWebRtcFrameRate = Schema.Literals([30, 60, 90, 120]);
+export type RemoteSurfaceWebRtcFrameRate = typeof RemoteSurfaceWebRtcFrameRate.Type;
+
+export const RemoteSurfaceWebRtcOfferInput = Schema.Struct({
+  sessionId: RemoteSurfaceSessionId,
+  offerSdp: Schema.String.check(Schema.isMinLength(16), Schema.isMaxLength(65_536)),
+  fps: Schema.optionalKey(RemoteSurfaceWebRtcFrameRate),
+  preferredCodec: Schema.optionalKey(RemoteSurfaceWebRtcCodec),
+  maxBitrateMbps: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 60 })),
+  ),
+  allowLoopback: Schema.optionalKey(Schema.Boolean),
+});
+export type RemoteSurfaceWebRtcOfferInput = typeof RemoteSurfaceWebRtcOfferInput.Type;
+
+export const RemoteSurfaceWebRtcAnswerResult = Schema.Struct({
+  rtcSessionId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
+  answerSdp: Schema.String,
+  codec: RemoteSurfaceWebRtcCodec,
+  fps: Schema.Int,
+  candidateIps: Schema.Array(Schema.String),
+  tailscaleIps: Schema.Array(Schema.String),
+  udpPort: NonNegativeInt,
+});
+export type RemoteSurfaceWebRtcAnswerResult = typeof RemoteSurfaceWebRtcAnswerResult.Type;
+
+export const RemoteSurfaceTailRemoteAction = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("status"),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("start"),
+    headless: Schema.optionalKey(Schema.Boolean),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("stop"),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("addVirtualDisplay"),
+    width: Schema.Int.check(Schema.isBetween({ minimum: 640, maximum: 7680 })),
+    height: Schema.Int.check(Schema.isBetween({ minimum: 480, maximum: 4320 })),
+    hiDpi: Schema.optionalKey(Schema.Boolean),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("removeVirtualDisplay"),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("wake"),
+    target: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("setDirect"),
+    enabled: Schema.Boolean,
+    port: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1024, maximum: 65535 }))),
+  }),
+]);
+export type RemoteSurfaceTailRemoteAction = typeof RemoteSurfaceTailRemoteAction.Type;
+
+export const RemoteSurfaceTailRemoteCommandInput = Schema.Struct({
+  targetEnvironmentId: Schema.optionalKey(EnvironmentId),
+  action: RemoteSurfaceTailRemoteAction,
+});
+export type RemoteSurfaceTailRemoteCommandInput = typeof RemoteSurfaceTailRemoteCommandInput.Type;
+
+export const RemoteSurfaceTailRemoteCommandResult = Schema.Struct({
+  status: RemoteSurfaceTailRemoteStatus,
+  message: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(512))),
+});
+export type RemoteSurfaceTailRemoteCommandResult = typeof RemoteSurfaceTailRemoteCommandResult.Type;
 
 export const RemoteSurfaceSetInputModeInput = Schema.Struct({
   sessionId: RemoteSurfaceSessionId,

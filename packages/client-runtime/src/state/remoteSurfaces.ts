@@ -71,5 +71,15 @@ export function createRemoteSurfaceEnvironmentAtoms<R, E>(
       label: "environment-data:surfaces:act",
       tag: WS_METHODS.surfaceAct,
     }),
+    negotiateWebRtc: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:surfaces:negotiate-webrtc",
+      tag: WS_METHODS.surfaceNegotiateWebRtc,
+    }),
+    tailRemote: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:surfaces:tailremote",
+      tag: WS_METHODS.surfaceTailRemote,
+      scheduler,
+      concurrency,
+    }),
   };
 }

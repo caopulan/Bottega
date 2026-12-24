@@ -153,6 +153,33 @@ export function encodeSurfaceClientEvent(event: SurfaceClientControlEvent): stri
   return JSON.stringify(event);
 }
 
+export type SurfaceNetworkPathKind = "tailscale" | "lan" | "loopback" | "relay";
+
+export function classifyCandidateIpAddress(
+  rawAddress: string | null | undefined,
+): Exclude<SurfaceNetworkPathKind, "relay"> | null {
+  if (!rawAddress) return null;
+  const trimmed = rawAddress
+    .trim()
+    .replace(/^\[|\]$/g, "")
+    .toLowerCase();
+  if (!trimmed) return null;
+  if (trimmed === "127.0.0.1" || trimmed === "::1" || trimmed === "localhost") {
+    return "loopback";
+  }
+  if (trimmed.startsWith("fd7a:115c:a1e0:")) {
+    return "tailscale";
+  }
+  const ipv4Match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(trimmed);
+  if (ipv4Match) {
+    const b0 = Number(ipv4Match[1]);
+    const b1 = Number(ipv4Match[2]);
+    if (b0 === 127) return "loopback";
+    if (b0 === 100 && b1 >= 64 && b1 <= 127) return "tailscale";
+  }
+  return "lan";
+}
+
 export function extractDomModifiers(
   event: {
     readonly metaKey: boolean;

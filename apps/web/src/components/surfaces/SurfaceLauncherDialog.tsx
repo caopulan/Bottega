@@ -4,10 +4,17 @@ import type {
   RemoteSurfaceCatalog,
   RemoteSurfaceDisplaySummary,
   RemoteSurfacePeerNode,
+  RemoteSurfaceTailRemoteAction,
   RemoteSurfaceTarget,
 } from "@renaissancemind/contracts";
 import { T, useGT, Var } from "gt-react";
-import { AppWindowIcon, ExternalLinkIcon, MonitorIcon, RefreshCwIcon } from "lucide-react";
+import {
+  AppWindowIcon,
+  ExternalLinkIcon,
+  MonitorIcon,
+  PowerIcon,
+  RefreshCwIcon,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { usePrimaryEnvironment } from "../../state/environments";
@@ -47,6 +54,7 @@ export function SurfaceLauncherDialogHost() {
   const peersCmd = useAtomCommand(remoteSurfaceEnvironment.peers);
   const catalogCmd = useAtomCommand(remoteSurfaceEnvironment.catalog);
   const openSurfaceCmd = useAtomCommand(remoteSurfaceEnvironment.open);
+  const tailRemoteCmd = useAtomCommand(remoteSurfaceEnvironment.tailRemote);
 
   const [peers, setPeers] = useState<ReadonlyArray<RemoteSurfacePeerNode>>([]);
   const [selectedTargetId, setSelectedTargetId] = useState<EnvironmentId | null>(null);
@@ -56,6 +64,7 @@ export function SurfaceLauncherDialogHost() {
   const [loadingCatalog, setLoadingCatalog] = useState(false);
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const [openingKey, setOpeningKey] = useState<string | null>(null);
+  const [tailRemoteBusy, setTailRemoteBusy] = useState<string | null>(null);
 
   const effectiveTargetId = selectedTargetId ?? initialTargetEnvId ?? hostEnvironmentId;
 
@@ -133,6 +142,41 @@ export function SurfaceLauncherDialogHost() {
       setCatalog(null);
       setCatalogError(gt("Could not load apps and displays from that machine."));
     }
+  };
+
+  const handleTailRemoteAction = async (busyKey: string, action: RemoteSurfaceTailRemoteAction) => {
+    if (!hostEnvironmentId || !effectiveTargetId) return;
+    setTailRemoteBusy(busyKey);
+    const res = await tailRemoteCmd({
+      environmentId: hostEnvironmentId,
+      input: {
+        ...(effectiveTargetId !== hostEnvironmentId
+          ? { targetEnvironmentId: effectiveTargetId }
+          : {}),
+        action,
+      },
+    });
+    setTailRemoteBusy(null);
+    if (res._tag !== "Success") {
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: gt("TailRemote action failed"),
+          description: gt("Verify TailRemote is installed and Tailscale is connected."),
+        }),
+      );
+      return;
+    }
+    if (res.value.message) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "success",
+          title: "TailRemote",
+          description: res.value.message,
+        }),
+      );
+    }
+    await handleRefreshCatalog();
   };
 
   const handleOpenChange = (nextOpen: boolean) => {
@@ -306,7 +350,9 @@ export function SurfaceLauncherDialogHost() {
               </div>
             </div>
 
-            {selectedPeer && (!selectedPeer.supported || !selectedPeer.enabled) ? (
+            {selectedPeer &&
+            (!selectedPeer.supported || !selectedPeer.enabled) &&
+            !catalog?.tailRemote?.installed ? (
               <div className="rounded-lg border border-border/70 bg-muted/30 p-4 text-muted-foreground text-xs">
                 {selectedPeer.reason ??
                   gt("Remote Apps & Screen is unavailable or turned off on this machine.")}
@@ -322,6 +368,183 @@ export function SurfaceLauncherDialogHost() {
               </div>
             ) : (
               <div className="max-h-80 space-y-3 overflow-y-auto pr-1">
+                {catalog?.tailRemote?.installed &&
+                (filterTab === "displays" || filterTab === "running") ? (
+                  <div className="space-y-2 rounded-lg border border-border/70 bg-muted/20 p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="font-medium text-foreground text-xs">TailRemote</span>
+                        <Badge variant={catalog.tailRemote.running ? "secondary" : "outline"}>
+                          {catalog.tailRemote.running ? gt("Running") : gt("Stopped")}
+                        </Badge>
+                        {catalog.tailRemote.displays.some((d) => d.isVirtual) ? (
+                          <Badge variant="secondary">
+                            <T>Virtual Display</T>
+                          </Badge>
+                        ) : null}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1">
+                        {catalog.tailRemote.running ? (
+                          <>
+                            {(catalog.tailRemote.url ?? catalog.tailRemote.directUrl) ? (
+                              <Button
+                                size="xs"
+                                variant="outline"
+                                onClick={() => {
+                                  const targetUrl =
+                                    catalog.tailRemote?.url ?? catalog.tailRemote?.directUrl;
+                                  if (targetUrl) {
+                                    window.open(targetUrl, "_blank", "noopener,noreferrer");
+                                  }
+                                }}
+                              >
+                                <ExternalLinkIcon className="size-3" />
+                                <T>Web Viewer</T>
+                              </Button>
+                            ) : null}
+                            {catalog.tailRemote.displays.some((d) => d.isVirtual) ? (
+                              <Button
+                                size="xs"
+                                variant="outline"
+                                disabled={tailRemoteBusy !== null}
+                                onClick={() =>
+                                  void handleTailRemoteAction("vdisplay-rm", {
+                                    kind: "removeVirtualDisplay",
+                                  })
+                                }
+                              >
+                                {tailRemoteBusy === "vdisplay-rm"
+                                  ? gt("Removing…")
+                                  : gt("Remove Virtual Display")}
+                              </Button>
+                            ) : (
+                              <Button
+                                size="xs"
+                                variant="outline"
+                                disabled={tailRemoteBusy !== null}
+                                onClick={() =>
+                                  void handleTailRemoteAction("vdisplay-add", {
+                                    kind: "addVirtualDisplay",
+                                    width: 1920,
+                                    height: 1080,
+                                    hiDpi: true,
+                                  })
+                                }
+                              >
+                                {tailRemoteBusy === "vdisplay-add"
+                                  ? gt("Creating…")
+                                  : gt("+ HiDPI Virtual Screen")}
+                              </Button>
+                            )}
+                            <Button
+                              size="xs"
+                              variant="ghost"
+                              disabled={tailRemoteBusy !== null}
+                              onClick={() => void handleTailRemoteAction("stop", { kind: "stop" })}
+                            >
+                              {tailRemoteBusy === "stop" ? gt("Stopping…") : gt("Stop")}
+                            </Button>
+                          </>
+                        ) : (
+                          <>
+                            <Button
+                              size="xs"
+                              variant="outline"
+                              disabled={tailRemoteBusy !== null}
+                              onClick={() =>
+                                void handleTailRemoteAction("vdisplay-add", {
+                                  kind: "addVirtualDisplay",
+                                  width: 1920,
+                                  height: 1080,
+                                  hiDpi: true,
+                                })
+                              }
+                            >
+                              {tailRemoteBusy === "vdisplay-add"
+                                ? gt("Creating…")
+                                : gt("+ HiDPI Virtual Screen")}
+                            </Button>
+                            <Button
+                              size="xs"
+                              variant="outline"
+                              disabled={tailRemoteBusy !== null}
+                              onClick={() =>
+                                void handleTailRemoteAction("start", {
+                                  kind: "start",
+                                  headless: true,
+                                })
+                              }
+                            >
+                              <PowerIcon className="size-3" />
+                              {tailRemoteBusy === "start" ? gt("Starting…") : gt("Start Host")}
+                            </Button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    {catalog.tailRemote.peers.length > 0 ? (
+                      <div className="grid grid-cols-1 gap-1.5 pt-1 sm:grid-cols-2">
+                        {catalog.tailRemote.peers.map((trPeer) => {
+                          const wakeKey = `wake:${trPeer.name}`;
+                          return (
+                            <div
+                              key={trPeer.name}
+                              className="flex items-center justify-between gap-2 rounded-md border border-border/60 bg-background/80 px-2.5 py-1.5"
+                            >
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="truncate font-medium text-foreground text-xs">
+                                    {trPeer.name}
+                                  </span>
+                                  <Badge variant={trPeer.online ? "secondary" : "outline"}>
+                                    {trPeer.online
+                                      ? trPeer.networkPath
+                                        ? `${trPeer.networkPath}${trPeer.latencyMs !== undefined ? ` ${trPeer.latencyMs}ms` : ""}`
+                                        : gt("online")
+                                      : gt("offline")}
+                                  </Badge>
+                                </div>
+                                {trPeer.os ? (
+                                  <div className="text-2xs text-muted-foreground">{trPeer.os}</div>
+                                ) : null}
+                              </div>
+                              <div className="flex shrink-0 items-center gap-1">
+                                {trPeer.online && trPeer.url ? (
+                                  <Button
+                                    size="xs"
+                                    variant="outline"
+                                    onClick={() =>
+                                      window.open(trPeer.url, "_blank", "noopener,noreferrer")
+                                    }
+                                  >
+                                    <ExternalLinkIcon className="size-3" />
+                                    <T>Open</T>
+                                  </Button>
+                                ) : (
+                                  <Button
+                                    size="xs"
+                                    variant="outline"
+                                    disabled={tailRemoteBusy !== null}
+                                    onClick={() =>
+                                      void handleTailRemoteAction(wakeKey, {
+                                        kind: "wake",
+                                        target: trPeer.macAddress ?? trPeer.name,
+                                      })
+                                    }
+                                  >
+                                    {tailRemoteBusy === wakeKey ? gt("Waking…") : gt("Wake")}
+                                  </Button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+
                 {visibleDisplays.length > 0 &&
                 (filterTab === "displays" || filterTab === "running") ? (
                   <div className="space-y-1.5">

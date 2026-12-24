@@ -168,6 +168,7 @@ final class LoopbackWsClient {
         case "releaseAll":
             inputTracker.releaseAll()
         case "pointer":
+            HumanActivityTracker.noteHumanInput()
             let geo = capture.refreshLiveGeometry()
             if let expectedRev = msg["geometryRevision"] as? Int,
                expectedRev > 0,
@@ -193,6 +194,7 @@ final class LoopbackWsClient {
                 directed: directedMode
             )
         case "wheel":
+            HumanActivityTracker.noteHumanInput()
             let geo = capture.refreshLiveGeometry()
             let u = (msg["u"] as? Double) ?? 0.5
             let v = (msg["v"] as? Double) ?? 0.5
@@ -208,6 +210,7 @@ final class LoopbackWsClient {
                 directed: directedMode
             )
         case "key":
+            HumanActivityTracker.noteHumanInput()
             let geo = capture.refreshLiveGeometry()
             let phase = (msg["action"] as? String) ?? (msg["phase"] as? String) ?? "tap"
             let key = (msg["key"] as? String) ?? ""
@@ -223,6 +226,7 @@ final class LoopbackWsClient {
             )
         case "commitText":
             if let text = msg["text"] as? String, !text.isEmpty {
+                HumanActivityTracker.noteHumanInput()
                 let geo = capture.refreshLiveGeometry()
                 inputTracker.commitText(
                     text,
@@ -233,6 +237,7 @@ final class LoopbackWsClient {
                 )
             }
         case "clipboardWrite":
+            HumanActivityTracker.noteHumanInput()
             let geo = capture.refreshLiveGeometry()
             let text = msg["text"] as? String
             let pngBase64 = msg["pngBase64"] as? String
@@ -259,12 +264,43 @@ final class LoopbackWsClient {
     }
 }
 
-final class SurfaceHostHttpServer {
+final class SurfaceHostHttpServer: @unchecked Sendable {
     private let token: String
     private let listener: NWListener
     private var activeClients: [UUID: LoopbackWsClient] = [:]
+    private var activeRtcSessions: [String: WebRtcSurfaceSession] = [:]
     private let lock = NSLock()
     var onActiveCountChanged: ((Int) -> Void)?
+
+    private func registerRtcSession(_ session: WebRtcSurfaceSession, id: String) {
+        let count = lock.withLock { () -> Int in
+            activeRtcSessions[id] = session
+            return activeClients.count + activeRtcSessions.count
+        }
+        DispatchQueue.main.async { [weak self] in
+            self?.onActiveCountChanged?(count)
+        }
+    }
+
+    private func unregisterRtcSession(id: String) -> WebRtcSurfaceSession? {
+        let (removed, count) = lock.withLock { () -> (WebRtcSurfaceSession?, Int) in
+            let old = activeRtcSessions.removeValue(forKey: id)
+            return (old, activeClients.count + activeRtcSessions.count)
+        }
+        DispatchQueue.main.async { [weak self] in
+            self?.onActiveCountChanged?(count)
+        }
+        return removed
+    }
+
+    private func snapshotAllRtcSessions() -> [[String: Any]] {
+        let sessions = lock.withLock { Array(activeRtcSessions.values) }
+        return sessions.map { $0.snapshotStats() }
+    }
+
+    private func lookupRtcSession(id: String) -> WebRtcSurfaceSession? {
+        lock.withLock { activeRtcSessions[id] }
+    }
 
     init(port: UInt16, token: String) throws {
         self.token = token
@@ -293,10 +329,15 @@ final class SurfaceHostHttpServer {
     func stopAllStreams() {
         lock.lock()
         let clients = Array(activeClients.values)
+        let rtcSessions = Array(activeRtcSessions.values)
         activeClients.removeAll()
+        activeRtcSessions.removeAll()
         lock.unlock()
         for client in clients {
             client.close()
+        }
+        for rtcSession in rtcSessions {
+            rtcSession.close()
         }
         onActiveCountChanged?(0)
     }
@@ -417,13 +458,13 @@ final class SurfaceHostHttpServer {
                     guard let self else { return }
                     self.lock.lock()
                     self.activeClients.removeValue(forKey: clientId)
-                    let count = self.activeClients.count
+                    let count = self.activeClients.count + self.activeRtcSessions.count
                     self.lock.unlock()
                     DispatchQueue.main.async { self.onActiveCountChanged?(count) }
                 }
                 self.lock.lock()
                 self.activeClients[clientId] = wsClient
-                let count = self.activeClients.count
+                let count = self.activeClients.count + self.activeRtcSessions.count
                 self.lock.unlock()
                 DispatchQueue.main.async { self.onActiveCountChanged?(count) }
                 wsClient.start()
@@ -498,6 +539,14 @@ final class SurfaceHostHttpServer {
             }
 
         case ("POST", "/act"):
+            if HumanActivityTracker.hasRecentHumanInput(withinMs: 6_000) {
+                sendHttpJson(conn: conn, status: "409 Conflict", object: [
+                    "ok": false,
+                    "conflict": "human_active",
+                    "error": "A human user is actively controlling a remote surface."
+                ])
+                return
+            }
             guard let obj = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any],
                   let actionKind = obj["kind"] as? String else {
                 sendHttpJson(conn: conn, status: "400 Bad Request", object: ["error": "invalid_action"])
@@ -539,6 +588,87 @@ final class SurfaceHostHttpServer {
             )
             sendHttpJson(conn: conn, status: "200 OK", object: ["ok": ok])
 
+        case ("GET", "/rtc/capabilities"):
+            let addrs = SurfaceHostNetwork.discoverAddresses(includeLoopback: true)
+            sendHttpJson(conn: conn, status: "200 OK", object: [
+                "supported": true,
+                "codecs": SurfaceHostNetwork.supportedVideoCodecs,
+                "tailscaleIps": addrs.tailscaleIps,
+                "lanIps": addrs.lanIps,
+                "candidateIps": addrs.candidateIps,
+                "supportedFrameRates": [30, 60, 90, 120]
+            ])
+
+        case ("POST", "/rtc/offer"):
+            guard let obj = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any],
+                  let offerSdp = obj["sdp"] as? String, !offerSdp.isEmpty else {
+                sendHttpJson(conn: conn, status: "400 Bad Request", object: ["error": "missing_sdp"])
+                return
+            }
+            let targetKind = (obj["targetKind"] as? String) ?? "app"
+            let targetId = (obj["targetId"] as? String) ?? ""
+            let fps = (obj["fps"] as? Int) ?? 60
+            let maxBitrateMbps = (obj["maxBitrateMbps"] as? Int) ?? 25
+            let preferredCodec = obj["preferredCodec"] as? String
+            let inputMode = (obj["inputMode"] as? String) ?? "hid"
+            let overrideHostIps = obj["hostIps"] as? [String]
+            let includeLoopback = (obj["includeLoopback"] as? Bool) ?? true
+
+            do {
+                let rtcSession = try WebRtcSurfaceSession(
+                    targetKind: targetKind,
+                    targetId: targetId,
+                    fps: fps,
+                    maxBitrateMbps: maxBitrateMbps,
+                    initialInputMode: inputMode
+                )
+                let sid = rtcSession.sessionId
+                rtcSession.onClose = { [weak self] closedId in
+                    _ = self?.unregisterRtcSession(id: closedId)
+                }
+                let accepted = try await rtcSession.acceptOffer(
+                    offerSdp: offerSdp,
+                    preferredCodec: preferredCodec,
+                    overrideHostIps: overrideHostIps,
+                    includeLoopback: includeLoopback
+                )
+                registerRtcSession(rtcSession, id: sid)
+
+                sendHttpJson(conn: conn, status: "200 OK", object: [
+                    "rtcSessionId": sid,
+                    "answerSdp": accepted.answerSdp,
+                    "codec": accepted.negotiatedCodec,
+                    "fps": rtcSession.requestedFps,
+                    "candidateIps": accepted.candidateIps,
+                    "udpPort": Int(accepted.udpPort),
+                    "pointWidth": Int(rtcSession.liveBounds.width.rounded()),
+                    "pointHeight": Int(rtcSession.liveBounds.height.rounded()),
+                    "scaleFactor": rtcSession.scaleFactor,
+                    "geometryRevision": Int(rtcSession.geometryRevision)
+                ])
+            } catch {
+                sendHttpJson(conn: conn, status: "503 Service Unavailable", object: [
+                    "error": error.localizedDescription
+                ])
+            }
+
+        case ("GET", "/rtc/sessions"):
+            sendHttpJson(conn: conn, status: "200 OK", object: ["sessions": snapshotAllRtcSessions()])
+
+        case ("GET", let p) where p.hasPrefix("/rtc/sessions/"):
+            let sid = String(p.dropFirst("/rtc/sessions/".count))
+            guard let session = lookupRtcSession(id: sid) else {
+                sendHttpJson(conn: conn, status: "404 Not Found", object: ["error": "rtc_session_not_found"])
+                return
+            }
+            sendHttpJson(conn: conn, status: "200 OK", object: session.snapshotStats())
+
+        case ("DELETE", let p) where p.hasPrefix("/rtc/sessions/"):
+            let sid = String(p.dropFirst("/rtc/sessions/".count))
+            let session = unregisterRtcSession(id: sid)
+            session?.close()
+            sendHttpJson(conn: conn, status: "200 OK", object: ["ok": true])
+
         case ("POST", "/stop-all"):
             stopAllStreams()
             sendHttpJson(conn: conn, status: "200 OK", object: ["ok": true])
@@ -549,6 +679,9 @@ final class SurfaceHostHttpServer {
     }
 
     private func resolveTargetWindowGeometry(targetKind: String, targetId: String) async -> (bounds: CGRect, pid: pid_t?, windowId: UInt32?) {
+        if let resolved = try? await SurfaceCatalogService.resolveCaptureTarget(targetKind: targetKind, targetId: targetId) {
+            return (resolved.globalBounds, resolved.pid, resolved.primaryWindowId)
+        }
         if targetKind == "display" {
             let catalog = await SurfaceCatalogService.collectCatalog(query: nil, includeInstalled: false, includeIcons: false)
             if let d = catalog.displays.first(where: { $0.displayId == targetId }) ?? catalog.displays.first {

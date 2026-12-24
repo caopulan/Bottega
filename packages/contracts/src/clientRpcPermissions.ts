@@ -170,6 +170,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.surfaceRequestPermission]: AuthOrchestrationOperateScope,
   [WS_METHODS.surfaceConfigure]: AuthSettingsWriteScope,
   [WS_METHODS.surfaceAct]: AuthOrchestrationOperateScope,
+  [WS_METHODS.surfaceTailRemote]: AuthOrchestrationOperateScope,
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 

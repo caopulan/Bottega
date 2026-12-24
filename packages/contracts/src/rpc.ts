@@ -17,6 +17,10 @@ import {
   RemoteSurfaceSetInputModeInput,
   RemoteSurfaceSnapshotInput,
   RemoteSurfaceSnapshotResult,
+  RemoteSurfaceTailRemoteCommandInput,
+  RemoteSurfaceTailRemoteCommandResult,
+  RemoteSurfaceWebRtcAnswerResult,
+  RemoteSurfaceWebRtcOfferInput,
 } from "./remoteSurface.ts";
 import { ShowAiId, ShowAiOpenInput, ShowAiPageTarget } from "./showAi.ts";
 import {
@@ -715,6 +719,8 @@ export const WS_METHODS = {
   surfaceConfigure: "surface.configure",
   surfaceSnapshot: "surface.snapshot",
   surfaceAct: "surface.act",
+  surfaceNegotiateWebRtc: "surface.negotiateWebRtc",
+  surfaceTailRemote: "surface.tailRemote",
   subscribeSurfaceState: "surface.subscribe",
 
   serverProbe: "server.probe",
@@ -2503,6 +2509,18 @@ const WsSurfaceActRpc = Rpc.make(WS_METHODS.surfaceAct, {
   error: Schema.Union([RemoteSurfaceError, EnvironmentAuthorizationError]),
 });
 
+const WsSurfaceNegotiateWebRtcRpc = Rpc.make(WS_METHODS.surfaceNegotiateWebRtc, {
+  payload: RemoteSurfaceWebRtcOfferInput,
+  success: RemoteSurfaceWebRtcAnswerResult,
+  error: Schema.Union([RemoteSurfaceError, EnvironmentAuthorizationError]),
+});
+
+const WsSurfaceTailRemoteRpc = Rpc.make(WS_METHODS.surfaceTailRemote, {
+  payload: RemoteSurfaceTailRemoteCommandInput,
+  success: RemoteSurfaceTailRemoteCommandResult,
+  error: Schema.Union([RemoteSurfaceError, EnvironmentAuthorizationError]),
+});
+
 const WsSubscribeSurfaceStateRpc = Rpc.make(WS_METHODS.subscribeSurfaceState, {
   payload: Schema.Struct({}),
   success: RemoteSurfaceServiceState,
@@ -3376,6 +3394,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsSurfaceConfigureRpc,
   WsSurfaceSnapshotRpc,
   WsSurfaceActRpc,
+  WsSurfaceNegotiateWebRtcRpc,
+  WsSurfaceTailRemoteRpc,
   WsSubscribeSurfaceStateRpc,
   WsPrivatePushGetStatusRpc,
   WsPrivatePushSetMutedBotRpc,

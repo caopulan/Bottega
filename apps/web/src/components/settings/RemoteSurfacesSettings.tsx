@@ -3,10 +3,12 @@ import type {
   EnvironmentId,
   RemoteSurfaceAppSummary,
   RemoteSurfacePermissionKind,
+  RemoteSurfaceTailRemoteAction,
+  RemoteSurfaceTailRemoteStatus,
 } from "@renaissancemind/contracts";
 import { T, useGT, Var } from "gt-react";
-import { AppWindowIcon } from "lucide-react";
-import { useState } from "react";
+import { AppWindowIcon, ExternalLinkIcon } from "lucide-react";
+import { useEffect, useState } from "react";
 
 import {
   openRemoteSurfaceLauncher,
@@ -38,10 +40,61 @@ export function RemoteSurfacesSettings(props: {
   const configureCmd = useAtomCommand(remoteSurfaceEnvironment.configure);
   const requestPermissionCmd = useAtomCommand(remoteSurfaceEnvironment.requestPermission);
   const catalogCmd = useAtomCommand(remoteSurfaceEnvironment.catalog);
+  const tailRemoteCmd = useAtomCommand(remoteSurfaceEnvironment.tailRemote);
 
   const [requestingPerm, setRequestingPerm] = useState<RemoteSurfacePermissionKind | null>(null);
   const [knownApps, setKnownApps] = useState<ReadonlyArray<RemoteSurfaceAppSummary>>([]);
   const [loadingApps, setLoadingApps] = useState(false);
+  const [tailRemoteStatus, setTailRemoteStatus] = useState<RemoteSurfaceTailRemoteStatus | null>(
+    null,
+  );
+  const [tailRemoteBusy, setTailRemoteBusy] = useState(false);
+
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- loads external TailRemote host status for this environment on mount
+  useEffect(() => {
+    let cancelled = false;
+    void tailRemoteCmd({
+      environmentId: props.environmentId,
+      input: { action: { kind: "status" } },
+    }).then((res) => {
+      if (cancelled) return;
+      if (res._tag === "Success") {
+        setTailRemoteStatus(res.value.status);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [props.environmentId, tailRemoteCmd]);
+
+  const handleTailRemoteCommand = async (action: RemoteSurfaceTailRemoteAction) => {
+    setTailRemoteBusy(true);
+    const res = await tailRemoteCmd({
+      environmentId: props.environmentId,
+      input: { action },
+    });
+    setTailRemoteBusy(false);
+    if (res._tag === "Success") {
+      setTailRemoteStatus(res.value.status);
+      if (res.value.message) {
+        toastManager.add(
+          stackedThreadToast({
+            type: "success",
+            title: "TailRemote",
+            description: res.value.message,
+          }),
+        );
+      }
+    } else {
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: gt("TailRemote command failed"),
+          description: gt("Verify TailRemote is installed and Tailscale is active."),
+        }),
+      );
+    }
+  };
 
   const activeSessionCount = state.sessions.filter((s) => s.status !== "ended").length;
 
@@ -300,6 +353,79 @@ export function RemoteSurfacesSettings(props: {
           />
         }
       />
+
+      {tailRemoteStatus?.installed ? (
+        <SettingsRow
+          title="TailRemote"
+          description={
+            tailRemoteStatus.running
+              ? (tailRemoteStatus.url ??
+                tailRemoteStatus.directUrl ??
+                gt("TailRemote P2P WebRTC daemon is active on this machine."))
+              : gt(
+                  "Detected local TailRemote installation. Start it for headless HiDPI virtual displays and Wake-on-LAN across your tailnet.",
+                )
+          }
+          control={
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Badge variant={tailRemoteStatus.running ? "secondary" : "outline"}>
+                {tailRemoteStatus.running ? gt("Running") : gt("Stopped")}
+              </Badge>
+              {tailRemoteStatus.running && (tailRemoteStatus.url ?? tailRemoteStatus.directUrl) ? (
+                <Button
+                  size="xs"
+                  variant="outline"
+                  onClick={() => {
+                    const targetUrl = tailRemoteStatus.url ?? tailRemoteStatus.directUrl;
+                    if (targetUrl) window.open(targetUrl, "_blank", "noopener,noreferrer");
+                  }}
+                >
+                  <ExternalLinkIcon className="size-3" />
+                  <T>Open</T>
+                </Button>
+              ) : null}
+              {tailRemoteStatus.displays.some((d) => d.isVirtual) ? (
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={tailRemoteBusy}
+                  onClick={() => void handleTailRemoteCommand({ kind: "removeVirtualDisplay" })}
+                >
+                  <T>Remove Virtual Screen</T>
+                </Button>
+              ) : (
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={tailRemoteBusy}
+                  onClick={() =>
+                    void handleTailRemoteCommand({
+                      kind: "addVirtualDisplay",
+                      width: 1920,
+                      height: 1080,
+                      hiDpi: true,
+                    })
+                  }
+                >
+                  <T>+ Virtual Screen</T>
+                </Button>
+              )}
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={tailRemoteBusy}
+                onClick={() =>
+                  void handleTailRemoteCommand(
+                    tailRemoteStatus.running ? { kind: "stop" } : { kind: "start", headless: true },
+                  )
+                }
+              >
+                {tailRemoteStatus.running ? gt("Stop") : gt("Start Host")}
+              </Button>
+            </div>
+          }
+        />
+      ) : null}
     </SettingsSection>
   );
 }

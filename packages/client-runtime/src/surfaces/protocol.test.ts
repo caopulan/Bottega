@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  classifyCandidateIpAddress,
   deriveAvcCodecString,
   extractDomModifiers,
   parseSurfaceBinaryFrame,
@@ -128,5 +129,11 @@ describe("surface binary wire protocol", () => {
         { mapCtrlToMeta: false },
       ),
     ).toEqual(["ctrl", "alt"]);
+
+    expect(classifyCandidateIpAddress("100.121.143.40")).toBe("tailscale");
+    expect(classifyCandidateIpAddress("fd7a:115c:a1e0::d936:8f29")).toBe("tailscale");
+    expect(classifyCandidateIpAddress("192.168.50.175")).toBe("lan");
+    expect(classifyCandidateIpAddress("127.0.0.1")).toBe("loopback");
+    expect(classifyCandidateIpAddress("::1")).toBe("loopback");
   });
 });

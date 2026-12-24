@@ -100,6 +100,17 @@ const SURFACE_STREAM_SCRIPT = String.raw`
     state.disposed = true;
     if (state.pingTimer) clearInterval(state.pingTimer);
     if (state.longPressTimer) clearTimeout(state.longPressTimer);
+    if (state.rtcTimer) clearTimeout(state.rtcTimer);
+    if (state.dc) {
+      try {
+        state.dc.close();
+      } catch (_) {}
+    }
+    if (state.pc) {
+      try {
+        state.pc.close();
+      } catch (_) {}
+    }
     if (state.decoder) {
       try {
         if (state.decoder.state !== "closed") state.decoder.close();
@@ -110,6 +121,8 @@ const SURFACE_STREAM_SCRIPT = String.raw`
         state.ws.close(1000, "viewer_stopped");
       } catch (_) {}
     }
+    var oldVideo = document.getElementById("rtcVideo");
+    if (oldVideo) oldVideo.srcObject = null;
     state = null;
   }
 
@@ -119,12 +132,17 @@ const SURFACE_STREAM_SCRIPT = String.raw`
 
     var stage = document.getElementById("stage");
     var canvas = document.getElementById("surface");
+    var video = document.getElementById("rtcVideo");
     var ctx = canvas.getContext("2d");
 
     var current = {
       disposed: false,
       config: config,
       ws: null,
+      pc: null,
+      dc: null,
+      rtcTimer: null,
+      usingWebRtc: false,
       decoder: null,
       pingTimer: null,
       longPressTimer: null,
@@ -139,19 +157,28 @@ const SURFACE_STREAM_SCRIPT = String.raw`
     state = current;
 
     function applyTransform() {
+      var transformValue;
       if (current.zoom <= 1.01) {
         current.zoom = 1;
         current.panX = 0;
         current.panY = 0;
-        canvas.style.transform = "translate(0px, 0px) scale(1)";
+        transformValue = "translate(0px, 0px) scale(1)";
       } else {
-        canvas.style.transform =
+        transformValue =
           "translate(" + current.panX.toFixed(1) + "px, " + current.panY.toFixed(1) + "px) scale(" + current.zoom.toFixed(3) + ")";
       }
+      canvas.style.transform = transformValue;
+      if (video) video.style.transform = transformValue;
     }
     current.applyTransform = applyTransform;
 
     function send(evt) {
+      if (current.dc && current.dc.readyState === "open") {
+        try {
+          current.dc.send(JSON.stringify(evt));
+          return;
+        } catch (_) {}
+      }
       if (!current.ws || current.ws.readyState !== 1) return;
       try {
         current.ws.send(JSON.stringify(evt));
@@ -369,21 +396,24 @@ const SURFACE_STREAM_SCRIPT = String.raw`
     }
 
     function normalizedPoint(clientX, clientY) {
-      var rect = canvas.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0 || canvas.width <= 0 || canvas.height <= 0) {
+      var activeEl = current.usingWebRtc && video ? video : canvas;
+      var naturalW = current.usingWebRtc && video ? video.videoWidth : canvas.width;
+      var naturalH = current.usingWebRtc && video ? video.videoHeight : canvas.height;
+      var rect = activeEl.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0 || naturalW <= 0 || naturalH <= 0) {
         return null;
       }
-      var canvasAspect = canvas.width / canvas.height;
+      var mediaAspect = naturalW / naturalH;
       var boxAspect = rect.width / rect.height;
       var drawW = rect.width;
       var drawH = rect.height;
       var offX = 0;
       var offY = 0;
-      if (canvasAspect > boxAspect) {
-        drawH = rect.width / canvasAspect;
+      if (mediaAspect > boxAspect) {
+        drawH = rect.width / mediaAspect;
         offY = (rect.height - drawH) / 2;
       } else {
-        drawW = rect.height * canvasAspect;
+        drawW = rect.height * mediaAspect;
         offX = (rect.width - drawW) / 2;
       }
       var localX = clientX - rect.left - offX;
@@ -536,7 +566,157 @@ const SURFACE_STREAM_SCRIPT = String.raw`
       }
     };
 
-    connectSocket();
+    function connectWebRtcOrFallback() {
+      if (typeof window.RTCPeerConnection !== "function" || !video) {
+        connectSocket();
+        return;
+      }
+      var pc = new RTCPeerConnection({ iceServers: [] });
+      current.pc = pc;
+      var wantHevc = false;
+      try {
+        var caps = window.RTCRtpReceiver && RTCRtpReceiver.getCapabilities ? RTCRtpReceiver.getCapabilities("video") : null;
+        if (caps && caps.codecs) {
+          for (var ci = 0; ci < caps.codecs.length; ci++) {
+            var mime = String(caps.codecs[ci].mimeType || "").toLowerCase();
+            if (mime === "video/h265" || mime === "video/hevc") {
+              wantHevc = true;
+              break;
+            }
+          }
+        }
+      } catch (_) {}
+
+      var tr = pc.addTransceiver("video", { direction: "recvonly" });
+      if (wantHevc && tr && typeof tr.setCodecPreferences === "function") {
+        try {
+          var vCaps = RTCRtpReceiver.getCapabilities("video").codecs || [];
+          var hevcList = [];
+          var otherList = [];
+          for (var k = 0; k < vCaps.length; k++) {
+            var m = String(vCaps[k].mimeType || "").toLowerCase();
+            if (m === "video/h265" || m === "video/hevc") hevcList.push(vCaps[k]);
+            else otherList.push(vCaps[k]);
+          }
+          tr.setCodecPreferences(hevcList.concat(otherList));
+        } catch (_) {}
+      }
+
+      var dc = pc.createDataChannel("control", { ordered: true });
+      current.dc = dc;
+      dc.onopen = function () {
+        if (current.disposed || current.pc !== pc) return;
+        post({ type: "input", connected: Boolean(config.interactive) });
+        if (current.pingTimer) clearInterval(current.pingTimer);
+        current.pingTimer = setInterval(function () {
+          send({ type: "ping" });
+        }, 10000);
+      };
+      dc.onmessage = function (ev) {
+        if (current.disposed || typeof ev.data !== "string") return;
+        try {
+          var msg = JSON.parse(ev.data);
+          if (msg && msg.type === "geometryChanged" && typeof msg.geometryRevision === "number") {
+            current.geometryRevision = msg.geometryRevision;
+          }
+        } catch (_) {}
+      };
+
+      pc.ontrack = function (ev) {
+        if (current.disposed || current.pc !== pc) return;
+        try {
+          if (ev.receiver && "jitterBufferTarget" in ev.receiver) ev.receiver.jitterBufferTarget = 0;
+          if (ev.receiver && "playoutDelayHint" in ev.receiver) ev.receiver.playoutDelayHint = 0;
+        } catch (_) {}
+        var stream = (ev.streams && ev.streams[0]) ? ev.streams[0] : new MediaStream([ev.track]);
+        video.srcObject = stream;
+        video.style.display = "block";
+        canvas.style.display = "none";
+        current.usingWebRtc = true;
+        var p = video.play();
+        if (p && p.catch) p.catch(function () {});
+      };
+
+      video.onloadeddata = function () {
+        if (!current.disposed && current.usingWebRtc) {
+          markFrameRendered();
+        }
+      };
+
+      var fallbackDone = false;
+      function fallbackToWs() {
+        if (fallbackDone || current.disposed) return;
+        fallbackDone = true;
+        if (current.rtcTimer) {
+          clearTimeout(current.rtcTimer);
+          current.rtcTimer = null;
+        }
+        current.usingWebRtc = false;
+        video.style.display = "none";
+        video.srcObject = null;
+        canvas.style.display = "block";
+        try { dc.close(); } catch (_) {}
+        try { pc.close(); } catch (_) {}
+        current.dc = null;
+        current.pc = null;
+        connectSocket();
+      }
+
+      pc.oniceconnectionstatechange = function () {
+        if (current.disposed || current.pc !== pc) return;
+        var st = pc.iceConnectionState;
+        if (st === "connected" || st === "completed") {
+          if (current.rtcTimer) {
+            clearTimeout(current.rtcTimer);
+            current.rtcTimer = null;
+          }
+          markFrameRendered();
+        } else if (st === "failed" && !current.hasRenderedFrame) {
+          fallbackToWs();
+        } else if ((st === "failed" || st === "disconnected") && current.hasRenderedFrame) {
+          post({ type: "disconnected", detail: "WebRTC stream disconnected." });
+        }
+      };
+
+      current.rtcTimer = setTimeout(function () {
+        if (!current.hasRenderedFrame) fallbackToWs();
+      }, 3800);
+
+      pc.createOffer()
+        .then(function (offer) {
+          return pc.setLocalDescription(offer).then(function () {
+            var offerSdp = (pc.localDescription && pc.localDescription.sdp) || offer.sdp;
+            var rtcUrl = withHubQuery(config.access.httpBase + "/webrtc", config.access);
+            return fetch(rtcUrl, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              credentials: config.access.credentials ? "include" : "omit",
+              body: JSON.stringify({
+                sessionId: config.sessionId,
+                offerSdp: offerSdp,
+                fps: 60,
+                preferredCodec: wantHevc ? "H265" : "H264",
+                maxBitrateMbps: 20
+              })
+            });
+          });
+        })
+        .then(function (res) {
+          if (!res || !res.ok) {
+            throw new Error("webrtc_unavailable");
+          }
+          return res.json();
+        })
+        .then(function (ans) {
+          if (current.disposed || current.pc !== pc) return;
+          return pc.setRemoteDescription({ type: "answer", sdp: ans.answerSdp });
+        })
+        .catch(function () {
+          fallbackToWs();
+        });
+    }
+
+    connectWebRtcOrFallback();
   }
 
   window.T3SurfaceStream = {
@@ -578,7 +758,7 @@ export function surfaceStreamDocument(
   const safeScript = SURFACE_STREAM_SCRIPT.replace(/<\/script/gi, "<\\/script");
   const safeStoppedDetail = JSON.stringify(stoppedDetail).replace(/</g, "\\u003c");
   const failure = `window.ReactNativeWebView&&window.ReactNativeWebView.postMessage(JSON.stringify({type:"status",status:"error",detail:${safeStoppedDetail}}));`;
-  return `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;}#stage{width:100%;height:100%;display:flex;align-items:center;justify-content:center;overflow:hidden;}#surface{width:100%;height:100%;object-fit:contain;transform-origin:center center;}</style></head><body><div id="stage"><canvas id="surface"></canvas></div><script>window.addEventListener("error",function(){${failure}});window.addEventListener("unhandledrejection",function(){${failure}});\n${safeScript}\ntry{window.T3SurfaceStream.start(${safeConfiguration});}catch(_){${failure}}</script></body></html>`;
+  return `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;}#stage{width:100%;height:100%;display:flex;align-items:center;justify-content:center;overflow:hidden;}#surface,#rtcVideo{width:100%;height:100%;object-fit:contain;transform-origin:center center;}#rtcVideo{display:none;}</style></head><body><div id="stage"><video id="rtcVideo" playsinline muted autoplay></video><canvas id="surface"></canvas></div><script>window.addEventListener("error",function(){${failure}});window.addEventListener("unhandledrejection",function(){${failure}});\n${safeScript}\ntry{window.T3SurfaceStream.start(${safeConfiguration});}catch(_){${failure}}</script></body></html>`;
 }
 
 export function surfaceStreamMessage(data: string) {

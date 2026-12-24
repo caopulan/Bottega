@@ -326,52 +326,216 @@ enum SurfaceCatalogService {
         )
     }
 
+    struct ResolvedCaptureTarget {
+        let filter: SCContentFilter
+        let pid: pid_t?
+        let primaryWindowId: UInt32?
+        let display: SCDisplay?
+        let scApp: SCRunningApplication?
+        let globalBounds: CGRect
+        let displayLocalSourceRect: CGRect?
+        let scaleFactor: Double
+        let title: String
+    }
+
+    static func computeAppUnionBoundsOnDisplay(
+        pid: pid_t,
+        displayFrame: CGRect
+    ) -> (globalBounds: CGRect, displayLocalRect: CGRect, primaryWindowId: UInt32?)? {
+        let rawWindows = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[CFString: Any]]) ?? []
+        var unionRect: CGRect?
+        var primaryWid: UInt32?
+        var largestArea: CGFloat = 0
+
+        for info in rawWindows {
+            guard let ownerPid = info[kCGWindowOwnerPID] as? pid_t,
+                  ownerPid == pid,
+                  let wid = info[kCGWindowNumber] as? UInt32,
+                  let layer = info[kCGWindowLayer] as? Int,
+                  layer >= 0 && layer <= 110,
+                  (info[kCGWindowAlpha] as? Double ?? 1.0) > 0.01,
+                  let dict = info[kCGWindowBounds] as? NSDictionary,
+                  let rect = CGRect(dictionaryRepresentation: dict),
+                  rect.width >= 24, rect.height >= 20 else {
+                continue
+            }
+            // Ignore thin screen-wide menu bar strip at y == 0 (layer 24/25) unless it is an open dropdown menu taller than 36pt
+            if layer >= 24 && rect.minY <= displayFrame.minY + 4 && rect.height <= 36 {
+                continue
+            }
+            let clipped = rect.intersection(displayFrame)
+            guard !clipped.isNull, clipped.width >= 16, clipped.height >= 16 else {
+                continue
+            }
+            unionRect = unionRect.map { $0.union(clipped) } ?? clipped
+            let area = clipped.width * clipped.height
+            if layer == 0 && area > largestArea {
+                largestArea = area
+                primaryWid = wid
+            } else if primaryWid == nil {
+                primaryWid = wid
+            }
+        }
+
+        guard var finalGlobal = unionRect else { return nil }
+        finalGlobal = CGRect(
+            x: floor(finalGlobal.minX),
+            y: floor(finalGlobal.minY),
+            width: max(64, ceil(finalGlobal.width)),
+            height: max(64, ceil(finalGlobal.height))
+        ).intersection(displayFrame)
+        guard !finalGlobal.isNull, finalGlobal.width >= 32, finalGlobal.height >= 32 else {
+            return nil
+        }
+
+        let local = CGRect(
+            x: max(0, finalGlobal.minX - displayFrame.minX),
+            y: max(0, finalGlobal.minY - displayFrame.minY),
+            width: finalGlobal.width,
+            height: finalGlobal.height
+        )
+        return (finalGlobal, local, primaryWid)
+    }
+
+    static func resolveCaptureTarget(
+        targetKind: String,
+        targetId: String
+    ) async throws -> ResolvedCaptureTarget {
+        let shareable = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false)
+
+        if targetKind == "display" {
+            let chosen = shareable.displays.first(where: { String($0.displayID) == targetId })
+                ?? (targetId == "main" ? shareable.displays.first(where: { $0.displayID == CGMainDisplayID() }) : nil)
+                ?? shareable.displays.first
+            guard let display = chosen else {
+                throw NSError(domain: "SurfaceHost", code: 404, userInfo: [NSLocalizedDescriptionKey: "Display not found"])
+            }
+            let filter = SCContentFilter(display: display, excludingWindows: [])
+            let scale = scaleFactor(for: display.frame)
+            return ResolvedCaptureTarget(
+                filter: filter,
+                pid: nil,
+                primaryWindowId: nil,
+                display: display,
+                scApp: nil,
+                globalBounds: display.frame,
+                displayLocalSourceRect: nil,
+                scaleFactor: scale,
+                title: "Display \(display.displayID)"
+            )
+        }
+
+        if targetKind == "window", let wid = UInt32(targetId) {
+            guard let win = shareable.windows.first(where: { $0.windowID == wid }) else {
+                throw NSError(domain: "SurfaceHost", code: 404, userInfo: [NSLocalizedDescriptionKey: "Target window not found"])
+            }
+            let filter = SCContentFilter(desktopIndependentWindow: win)
+            let scale = max(1.0, min(2.0, Double(filter.pointPixelScale)))
+            return ResolvedCaptureTarget(
+                filter: filter,
+                pid: win.owningApplication?.processID,
+                primaryWindowId: win.windowID,
+                display: nil,
+                scApp: win.owningApplication,
+                globalBounds: win.frame,
+                displayLocalSourceRect: nil,
+                scaleFactor: scale,
+                title: win.title ?? win.owningApplication?.applicationName ?? targetId
+            )
+        }
+
+        // True App-level capture: composite all windows, popovers, context menus, and sheets of the target application.
+        let matchingApp: SCRunningApplication? = {
+            if targetId.hasPrefix("pid:"), let rawPid = Int32(targetId.dropFirst(4)) {
+                return shareable.applications.first(where: { $0.processID == rawPid })
+            }
+            return shareable.applications.first(where: {
+                $0.bundleIdentifier.caseInsensitiveCompare(targetId) == .orderedSame
+            }) ?? shareable.applications.first(where: {
+                $0.applicationName.caseInsensitiveCompare(targetId) == .orderedSame
+            })
+        }()
+
+        let appWindows = shareable.windows.filter { win in
+            guard let owner = win.owningApplication else { return false }
+            if let matchingApp {
+                return owner.processID == matchingApp.processID
+            }
+            return owner.bundleIdentifier.caseInsensitiveCompare(targetId) == .orderedSame
+        }
+
+        let primaryWin = appWindows
+            .filter { $0.isOnScreen && $0.frame.width >= 120 && $0.frame.height >= 80 }
+            .max(by: { ($0.frame.width * $0.frame.height) < ($1.frame.width * $1.frame.height) })
+            ?? appWindows.first(where: { $0.frame.width >= 120 })
+
+        if let scApp = matchingApp, !shareable.displays.isEmpty {
+            let bestDisplay: SCDisplay? = {
+                guard let refFrame = primaryWin?.frame else {
+                    return shareable.displays.first(where: { $0.displayID == CGMainDisplayID() }) ?? shareable.displays.first
+                }
+                return shareable.displays.max(by: { a, b in
+                    let ia = a.frame.intersection(refFrame)
+                    let ib = b.frame.intersection(refFrame)
+                    let areaA = ia.isNull ? 0 : (ia.width * ia.height)
+                    let areaB = ib.isNull ? 0 : (ib.width * ib.height)
+                    return areaA < areaB
+                })
+            }()
+
+            if let display = bestDisplay,
+               let union = computeAppUnionBoundsOnDisplay(pid: scApp.processID, displayFrame: display.frame) {
+                let filter = SCContentFilter(display: display, including: [scApp], exceptingWindows: [])
+                let scale = scaleFactor(for: union.globalBounds)
+                return ResolvedCaptureTarget(
+                    filter: filter,
+                    pid: scApp.processID,
+                    primaryWindowId: union.primaryWindowId ?? primaryWin?.windowID,
+                    display: display,
+                    scApp: scApp,
+                    globalBounds: union.globalBounds,
+                    displayLocalSourceRect: union.displayLocalRect,
+                    scaleFactor: scale,
+                    title: primaryWin?.title ?? scApp.applicationName
+                )
+            }
+        }
+
+        // Fallback for off-Space or background windows: desktop-independent single window capture
+        if let fallbackWin = primaryWin {
+            let filter = SCContentFilter(desktopIndependentWindow: fallbackWin)
+            let scale = max(1.0, min(2.0, Double(filter.pointPixelScale)))
+            return ResolvedCaptureTarget(
+                filter: filter,
+                pid: fallbackWin.owningApplication?.processID,
+                primaryWindowId: fallbackWin.windowID,
+                display: nil,
+                scApp: fallbackWin.owningApplication,
+                globalBounds: fallbackWin.frame,
+                displayLocalSourceRect: nil,
+                scaleFactor: scale,
+                title: fallbackWin.title ?? fallbackWin.owningApplication?.applicationName ?? targetId
+            )
+        }
+
+        throw NSError(domain: "SurfaceHost", code: 404, userInfo: [NSLocalizedDescriptionKey: "Target application has no capturable windows"])
+    }
+
     static func captureSnapshot(
         targetKind: String,
         targetId: String,
         includeImage: Bool,
         includeAx: Bool
     ) async -> HostSnapshotResponse? {
-        guard let shareable = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false) else {
+        guard let resolved = try? await resolveCaptureTarget(targetKind: targetKind, targetId: targetId) else {
             return nil
         }
 
-        var filter: SCContentFilter?
-        var pointSize = CGSize(width: 1280, height: 800)
-        var scale: Double = 2.0
-        var targetPid: pid_t?
-        var windowBounds: CGRect?
-        var windowTitle = targetId
-
-        if targetKind == "display" {
-            let chosen = shareable.displays.first(where: { String($0.displayID) == targetId })
-                ?? (targetId == "main" ? shareable.displays.first(where: { $0.displayID == CGMainDisplayID() }) : nil)
-                ?? shareable.displays.first
-            guard let display = chosen else { return nil }
-            filter = SCContentFilter(display: display, excludingWindows: [])
-            pointSize = CGSize(width: display.width, height: display.height)
-            scale = SurfaceCatalogService.scaleFactor(for: display.frame)
-            windowBounds = display.frame
-            windowTitle = "Display \(display.displayID)"
-        } else {
-            let win: SCWindow?
-            if targetKind == "window", let wid = UInt32(targetId) {
-                win = shareable.windows.first(where: { $0.windowID == wid })
-            } else {
-                win = shareable.windows.first(where: {
-                    $0.owningApplication?.bundleIdentifier == targetId && $0.isOnScreen && $0.frame.width >= 160
-                }) ?? shareable.windows.first(where: {
-                    $0.owningApplication?.bundleIdentifier == targetId && $0.frame.width >= 160
-                })
-            }
-            guard let chosen = win else { return nil }
-            filter = SCContentFilter(desktopIndependentWindow: chosen)
-            pointSize = chosen.frame.size
-            scale = max(1.0, Double(filter?.pointPixelScale ?? 2.0))
-            targetPid = chosen.owningApplication?.processID
-            windowBounds = chosen.frame
-            windowTitle = chosen.title ?? chosen.owningApplication?.applicationName ?? targetId
-        }
+        let pointSize = resolved.globalBounds.size
+        let scale = resolved.scaleFactor
+        let targetPid = resolved.pid
+        let windowBounds = resolved.globalBounds
+        let windowTitle = resolved.title
 
         var pngBase64: String? = nil
         var outW = max(64, Int((pointSize.width * min(2.0, scale)).rounded()))
@@ -382,14 +546,17 @@ enum SurfaceCatalogService {
             outH = max(64, Int(Double(outH) * ratio))
         }
 
-        if includeImage, let filter {
+        if includeImage {
             let cfg = SCStreamConfiguration()
             cfg.width = outW & ~1
             cfg.height = outH & ~1
+            if let sourceRect = resolved.displayLocalSourceRect {
+                cfg.sourceRect = sourceRect
+            }
             cfg.showsCursor = false
             cfg.capturesAudio = false
             if #available(macOS 14.0, *) {
-                if let cgImage = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg),
+                if let cgImage = try? await SCScreenshotManager.captureImage(contentFilter: resolved.filter, configuration: cfg),
                    let png = StillImageEncoder.pngData(from: cgImage) {
                     pngBase64 = png.base64EncodedString()
                     outW = cgImage.width
@@ -401,7 +568,11 @@ enum SurfaceCatalogService {
         var nodes: [HostAxNode] = []
         var truncated = false
         if includeAx, AXIsProcessTrusted(), let pid = targetPid {
-            let inspected = readAccessibilityNodes(pid: pid, windowBounds: windowBounds)
+            let inspected = readAccessibilityNodes(
+                pid: pid,
+                windowBounds: windowBounds,
+                includeAllAppWindows: targetKind == "app"
+            )
             nodes = inspected.nodes
             truncated = inspected.truncated
         }
@@ -422,7 +593,11 @@ enum SurfaceCatalogService {
         return latestAxElements[id]
     }
 
-    private static func readAccessibilityNodes(pid: pid_t, windowBounds: CGRect?) -> (nodes: [HostAxNode], truncated: Bool) {
+    private static func readAccessibilityNodes(
+        pid: pid_t,
+        windowBounds: CGRect?,
+        includeAllAppWindows: Bool = false
+    ) -> (nodes: [HostAxNode], truncated: Bool) {
         let appEl = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(appEl, 0.15)
 
@@ -431,24 +606,28 @@ enum SurfaceCatalogService {
             return AXUIElementCopyAttributeValue(el, key as CFString, &val) == .success ? val : nil
         }
 
-        var rootWindow: AXUIElement?
-        if let wins = attr(appEl, kAXWindowsAttribute) as? [AXUIElement] {
-            if let expected = windowBounds {
-                rootWindow = wins.first(where: { w in
+        var roots: [AXUIElement] = []
+        if let wins = attr(appEl, kAXWindowsAttribute) as? [AXUIElement], !wins.isEmpty {
+            if includeAllAppWindows {
+                roots.append(contentsOf: wins.prefix(6))
+            } else if let expected = windowBounds {
+                if let match = wins.first(where: { w in
                     guard let b = axBounds(w) else { return false }
                     return abs(b.minX - expected.minX) < 12 && abs(b.minY - expected.minY) < 12
-                }) ?? wins.first
-            } else {
-                rootWindow = wins.first
+                }) ?? wins.first {
+                    roots.append(match)
+                }
+            } else if let first = wins.first {
+                roots.append(first)
             }
         }
-        guard let root = rootWindow else { return ([], false) }
+        guard !roots.isEmpty else { return ([], false) }
 
         var nodes: [HostAxNode] = []
         var elementMap: [String: AXUIElement] = [:]
         var truncated = false
         var counter = 0
-        var queue: [(el: AXUIElement, parentId: String?, depth: Int)] = [(root, nil, 0)]
+        var queue: [(el: AXUIElement, parentId: String?, depth: Int)] = roots.map { ($0, nil, 0) }
 
         while !queue.isEmpty {
             let current = queue.removeFirst()
