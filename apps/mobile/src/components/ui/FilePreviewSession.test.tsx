@@ -22,6 +22,7 @@ const harness = vi.hoisted(() => ({
     vi.fn<(environmentId: string, resource: { url: string }) => Promise<string | null>>(),
   alert: vi.fn(),
   share: vi.fn<typeof downloadAndShareAttachment>(),
+  shareLocal: vi.fn(),
   download: vi.fn<typeof downloadAttachmentForPreview>(),
   previews: [] as unknown[],
   mounts: 0,
@@ -49,7 +50,7 @@ vi.mock("../../lib/attachmentDownload", () => ({
   downloadAndShareAttachment: harness.share,
   downloadAttachmentForPreview: harness.download,
   nativeViewerErrorMessage: () => "",
-  shareLocalAttachment: vi.fn(),
+  shareLocalAttachment: harness.shareLocal,
 }));
 vi.mock("../../lib/previewPresentation", () => ({ usePreviewPresentation: () => {} }));
 vi.mock("./Dialog", () => ({ alert: harness.alert }));
@@ -484,4 +485,46 @@ it("passes the document MIME type to iOS Quick Look presentation", async () => {
   );
   await act(async () => root.unmount());
   expect(harness.nativeControls.dismissFile).toHaveBeenCalledOnce();
+});
+
+it("offers Save or share when opening a PDF preview fails", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  harness.alert.mockClear();
+  harness.shareLocal.mockReset().mockResolvedValue(undefined);
+  let triggerOpenError: ((error: unknown) => void) | undefined;
+  function FailingPdfViewer(props: FilePreviewViewerProps) {
+    triggerOpenError = props.onOpenError;
+    return null;
+  }
+
+  const root = createRoot(document.createElement("div"));
+  await using _root = { [Symbol.asyncDispose]: () => act(async () => root.unmount()) };
+  await act(async () =>
+    root.render(
+      <FilePreviewSession
+        source={{ kind: "pdf", uri: "file:///cache/report.pdf", name: "report.pdf" }}
+        onRequestClose={() => {}}
+        progressiveGallery
+        Viewer={FailingPdfViewer}
+      />,
+    ),
+  );
+
+  expect(triggerOpenError).toBeDefined();
+  await act(async () => triggerOpenError?.(new Error("Could not present")));
+  expect(harness.alert).toHaveBeenCalledWith("Could not open preview", "", [
+    { text: "Cancel", style: "cancel" },
+    expect.objectContaining({ text: "Save or share" }),
+  ]);
+  const buttons = harness.alert.mock.calls[0]?.[2] as Array<{
+    text: string;
+    onPress?: () => void;
+  }>;
+  await act(async () => buttons[1]?.onPress?.());
+  expect(harness.shareLocal).toHaveBeenCalledWith(
+    expect.objectContaining({
+      uri: "file:///cache/report.pdf",
+      attachment: { name: "report.pdf", mimeType: "application/pdf" },
+    }),
+  );
 });

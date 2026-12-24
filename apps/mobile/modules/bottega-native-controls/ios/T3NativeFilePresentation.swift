@@ -49,6 +49,8 @@ final class T3NativeFilePresentation: NSObject, QLPreviewControllerDataSource,
   private var spinnerDelay: Task<Void, Never>?
   private var spinner: UIView?
   private var openError: Error?
+  private var presentationStarted = false
+  private var presentationCompleted = false
   private var dismissRequested = false
   private var slotReleased = false
   private var finished = false
@@ -141,7 +143,10 @@ final class T3NativeFilePresentation: NSObject, QLPreviewControllerDataSource,
     preview.delegate = self
     preview.currentPreviewItemIndex = 0
     preview.reloadData()
-    preview.onAppear = { [weak self] in self?.resumePendingDismissal() }
+    preview.onAppear = { [weak self] in
+      self?.presentationCompleted = true
+      self?.resumePendingDismissal()
+    }
     preview.onWillDismiss = { [weak self] in self?.releaseModuleSlot() }
     preview.onDeinit = { [weak self] in self?.finish() }
     controller = preview
@@ -154,14 +159,19 @@ final class T3NativeFilePresentation: NSObject, QLPreviewControllerDataSource,
           self == nil || self?.dismissRequested == true || self?.finished == true
         },
         configure: { [weak self] _ in
+          self?.presentationStarted = true
           preview.presentationController?.delegate = self
         },
         onPresented: { [weak self] in
+          self?.presentationCompleted = true
           self?.resumePendingDismissal()
         },
         onFailure: { [weak self] error in
-          self?.openError = error
-          self?.finish()
+          guard let self else { return }
+          if !self.dismissRequested {
+            self.openError = error
+          }
+          self.finish()
         }
       )
     )
@@ -200,7 +210,15 @@ final class T3NativeFilePresentation: NSObject, QLPreviewControllerDataSource,
   func dismiss() {
     dismissRequested = true
     guard !finished else { return }
-    guard let controller, controller.presentingViewController != nil || controller.isBeingPresented else {
+    guard let controller else {
+      finish()
+      return
+    }
+    // Let a delayed remote Quick Look presentation attach before dismissing it.
+    if presentationStarted && !presentationCompleted && controller.presentingViewController == nil {
+      return
+    }
+    guard controller.presentingViewController != nil || controller.isBeingPresented else {
       finish()
       return
     }

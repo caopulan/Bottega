@@ -225,7 +225,7 @@ function ResolvedFilePreview(
     if (props.onOpenError) return props.onOpenError(error);
     Dialog.alert(gt("Could not open preview"), nativeViewerErrorMessage(error), [
       { text: gt("Cancel"), style: "cancel" },
-      ...(selected.kind === "document"
+      ...(selected.kind === "document" || selected.kind === "pdf"
         ? [
             {
               text: gt("Save or share"),
@@ -233,7 +233,9 @@ function ResolvedFilePreview(
                 const input = {
                   attachment: {
                     name: selected.name,
-                    mimeType: selected.mimeType ?? "application/octet-stream",
+                    mimeType:
+                      selected.mimeType ??
+                      (selected.kind === "pdf" ? "application/pdf" : "application/octet-stream"),
                   },
                   signal: new AbortController().signal,
                 };

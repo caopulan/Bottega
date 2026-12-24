@@ -4,9 +4,12 @@ import {
   fileRoutePathSegments,
   isAudioPreviewFile,
   isMarkdownPreviewFile,
+  isNativeDocumentPreviewFile,
+  nativeDocumentMimeTypeFromExtension,
   needsWorkspaceFileContents,
   resolveFileLinkPath,
   resolveWorkspaceRelativeFilePath,
+  workspaceFileMimeType,
 } from "./filePath";
 
 describe("resolveFileLinkPath", () => {
@@ -76,5 +79,24 @@ describe("workspace preview classifiers", () => {
     ]) {
       expect(isMarkdownPreviewFile(path)).toBe(true);
     }
+  });
+
+  it("recognizes legacy Office and iWork documents for native preview and MIME inference", () => {
+    expect(isNativeDocumentPreviewFile("forms/申请表.doc")).toBe(true);
+    expect(isNativeDocumentPreviewFile("sheets/budget.XLS")).toBe(true);
+    expect(isNativeDocumentPreviewFile("slides/deck.ppt")).toBe(true);
+    expect(isNativeDocumentPreviewFile("docs/notes.pages")).toBe(true);
+    expect(isNativeDocumentPreviewFile("archive.doc/README")).toBe(false);
+    expect(nativeDocumentMimeTypeFromExtension(".DOC")).toBe("application/msword");
+    expect(workspaceFileMimeType("forms/申请表.doc")).toBe("application/msword");
+    expect(workspaceFileMimeType("docs/report.pdf")).toBe("application/pdf");
+    expect(workspaceFileMimeType("archive.doc/README")).toBe("application/octet-stream");
+    expect(
+      needsWorkspaceFileContents({
+        relativePath: "forms/申请表.doc",
+        metadataKind: "file",
+        activeMode: "preview",
+      }),
+    ).toBe(false);
   });
 });

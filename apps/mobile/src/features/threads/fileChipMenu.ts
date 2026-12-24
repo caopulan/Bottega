@@ -10,6 +10,7 @@ import { m, type MessageResolver } from "../../i18n/messages";
 
 import {
   isAbsolutePath,
+  nativeDocumentMimeTypeFromExtension,
   resolveFileLinkPath,
   resolveWorkspaceFilePath,
   resolveWorkspaceRelativeFilePath,
@@ -54,7 +55,10 @@ function fileChipMetadata(target: FileChipTarget) {
   if (!path) return null;
   const name = fileBasename(path);
   const dot = name.lastIndexOf(".");
-  const mimeType = dot < 0 ? null : hostPreviewMimeTypeFromExtension(name.slice(dot));
+  if (dot < 0) return null;
+  const ext = name.slice(dot);
+  const mimeType =
+    hostPreviewMimeTypeFromExtension(ext) ?? nativeDocumentMimeTypeFromExtension(ext);
   return mimeType ? { path, name, mimeType } : null;
 }
 
@@ -65,7 +69,12 @@ export function fileChipShareSource(target: FileChipTarget, threadId: ThreadId) 
     ? {
         name: metadata.name,
         mimeType: metadata.mimeType,
-        resource: { _tag: "media-file" as const, threadId, path: metadata.path },
+        resource: {
+          _tag: "media-file" as const,
+          threadId,
+          path: metadata.path,
+          disposition: "attachment" as const,
+        },
       }
     : null;
 }

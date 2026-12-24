@@ -58,6 +58,10 @@ describe("file chip downloads", () => {
     ],
     ["/tmp/take%2520%23one.mp4:12", "/tmp/take%20#one.mp4", "video/mp4"],
     ["/tmp/report.pdf", "/tmp/report.pdf", "application/pdf"],
+    ["/tmp/form.doc", "/tmp/form.doc", "application/msword"],
+    ["/tmp/budget.xls", "/tmp/budget.xls", "application/vnd.ms-excel"],
+    ["/tmp/slides.ppt", "/tmp/slides.ppt", "application/vnd.ms-powerpoint"],
+    ["/tmp/notes.pages", "/tmp/notes.pages", "application/vnd.apple.pages"],
     ["screens/image.PNG", "/repo/screens/image.PNG", "image/png"],
     ["/tmp/archive.zip", "/tmp/archive.zip", "application/zip"],
     ["/tmp/archive.jar", "/tmp/archive.jar", "application/java-archive"],
@@ -76,7 +80,7 @@ describe("file chip downloads", () => {
     expect(fileChipShareSource(target, threadId)).toEqual({
       name: path.split("/").at(-1),
       mimeType,
-      resource: { _tag: "media-file", threadId, path },
+      resource: { _tag: "media-file", threadId, path, disposition: "attachment" },
     });
   });
 

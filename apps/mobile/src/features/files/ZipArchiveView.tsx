@@ -13,11 +13,7 @@ import {
   filePreviewDelimiter,
   parseDelimitedPreview,
 } from "@renaissancemind/shared/delimitedPreview";
-import {
-  decodeFilePreviewText,
-  filePreviewKind,
-  hostPreviewMimeTypeFromExtension,
-} from "@renaissancemind/shared/filePreview";
+import { decodeFilePreviewText, filePreviewKind } from "@renaissancemind/shared/filePreview";
 import { LegendList } from "@legendapp/list/react-native";
 import * as Schema from "effect/Schema";
 import { fetch } from "expo/fetch";
@@ -52,6 +48,7 @@ import {
 import { appendComposerDraftAttachments } from "../../state/use-composer-drafts";
 import { AttachmentDocumentBody, nativeViewerKind } from "./AttachmentDocumentBody";
 import { FilePreviewLoading } from "./FilePreviewFeedback";
+import { workspaceFileMimeType } from "./filePath";
 import { fileViewModeToggleAction } from "./fileViewMode";
 import {
   buildZipTree,
@@ -169,15 +166,12 @@ async function openArchive(bytes: ArrayBuffer, signal: AbortSignal, password?: s
   }
   const entries = [...files].map(([path, file]): ZipEntry => {
     const name = path.split("/").findLast(Boolean) ?? path;
-    const dot = name.lastIndexOf(".");
     return {
       path,
       name,
       isDirectory: file.directory,
       sizeBytes: file.bytes.byteLength,
-      mimeType:
-        (dot > 0 ? hostPreviewMimeTypeFromExtension(name.slice(dot).toLowerCase()) : null) ??
-        "application/octet-stream",
+      mimeType: workspaceFileMimeType(name),
       bytes: file.bytes,
     };
   });

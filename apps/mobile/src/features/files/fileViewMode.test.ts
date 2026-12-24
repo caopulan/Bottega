@@ -29,6 +29,10 @@ describe("resolveWorkspaceFileViewMode", () => {
     ["data.csv", 8, null, { activeMode: "source", renderedMode: "table" }],
     ["index.html", null, null, { activeMode: "preview", renderedMode: "html" }],
     ["manual.pdf", null, null, { activeMode: "preview", renderedMode: null }],
+    ["forms/申请表.doc", null, null, { activeMode: "preview", renderedMode: null }],
+    ["sheets/budget.xls", null, null, { activeMode: "preview", renderedMode: null }],
+    ["slides/deck.ppt", null, null, { activeMode: "preview", renderedMode: null }],
+    ["docs/notes.pages", null, null, { activeMode: "preview", renderedMode: null }],
     ["diagram.svg", null, null, { activeMode: "preview", renderedMode: null }],
     ["src/index.ts", null, null, { activeMode: "source", renderedMode: null }],
   ] as const)("resolves %s (line=%s) view mode", (path, targetLine, override, expected) => {

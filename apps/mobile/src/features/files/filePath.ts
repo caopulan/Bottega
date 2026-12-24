@@ -2,9 +2,22 @@ import type { FilesystemEntryMetadata } from "@renaissancemind/contracts";
 import { filePreviewDelimiter } from "@renaissancemind/shared/delimitedPreview";
 import { joinPath, resolvePathLinkTarget } from "@renaissancemind/shared/fileLinks";
 import {
+  hostPreviewMimeTypeFromExtension,
   isWorkspaceAudioPreviewPath,
   isWorkspaceVideoPreviewPath,
 } from "@renaissancemind/shared/filePreview";
+
+const NATIVE_DOCUMENT_MIME_TYPES: Readonly<Record<string, string>> = {
+  ".doc": "application/msword",
+  ".docm": "application/vnd.ms-word.document.macroenabled.12",
+  ".xls": "application/vnd.ms-excel",
+  ".xlsm": "application/vnd.ms-excel.sheet.macroenabled.12",
+  ".ppt": "application/vnd.ms-powerpoint",
+  ".pptm": "application/vnd.ms-powerpoint.presentation.macroenabled.12",
+  ".pages": "application/vnd.apple.pages",
+  ".numbers": "application/vnd.apple.numbers",
+  ".key": "application/vnd.apple.keynote",
+};
 
 function isWindowsAbsolutePath(value: string): boolean {
   return /^[A-Za-z]:[\\/]/.test(value) || value.startsWith("\\\\");
@@ -93,6 +106,29 @@ export function resolveWorkspaceRelativeFilePath(
     return null;
   }
   return normalizeRelativePath(relativePath);
+}
+
+function pathExtension(path: string): string {
+  const name = basename(path);
+  const dot = name.lastIndexOf(".");
+  return dot < 0 ? "" : name.slice(dot);
+}
+
+export function nativeDocumentMimeTypeFromExtension(extension: string): string | null {
+  return NATIVE_DOCUMENT_MIME_TYPES[extension.toLowerCase()] ?? null;
+}
+
+export function isNativeDocumentPreviewFile(path: string): boolean {
+  return nativeDocumentMimeTypeFromExtension(pathExtension(path)) !== null;
+}
+
+export function workspaceFileMimeType(path: string): string {
+  const ext = pathExtension(path);
+  return (
+    (ext ? hostPreviewMimeTypeFromExtension(ext) : null) ??
+    (ext ? nativeDocumentMimeTypeFromExtension(ext) : null) ??
+    "application/octet-stream"
+  );
 }
 
 export function isVideoPreviewFile(path: string): boolean {

@@ -9,7 +9,7 @@ import {
   type StaticScreenProps,
 } from "@react-navigation/native";
 import { useGT, useMessages } from "gt-react-native";
-import { type ComponentProps, type ReactNode, useId, useMemo, useState } from "react";
+import { type ComponentProps, type ReactNode, useId, useMemo, useRef, useState } from "react";
 import { Platform, View } from "react-native";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { useAtomValue } from "@effect/atom-react";
@@ -26,7 +26,6 @@ import { videoMimeType } from "@renaissancemind/shared/video";
 import {
   documentPreviewUrl,
   filePreviewKind,
-  hostPreviewMimeTypeFromExtension,
   isWorkspaceBrowserPreviewPath,
   isWorkspaceImagePreviewPath,
   richDocumentPreviewKind,
@@ -45,6 +44,7 @@ import { EmptyState } from "../../components/ui/EmptyState";
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
 import { LoadingScreen } from "../../components/LoadingScreen";
 import { attachmentTextAtom, noAttachmentText } from "../../lib/attachmentDocument";
+import { nativeViewerErrorMessage } from "../../lib/attachmentDownload";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { isPdfFile } from "../../lib/filePreview";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
@@ -94,9 +94,11 @@ import {
   resolveWorkspaceRelativeFilePath,
   isAudioPreviewFile,
   isMarkdownPreviewFile,
+  isNativeDocumentPreviewFile,
   isSvgImagePreviewFile,
   isVideoPreviewFile,
   needsWorkspaceFileContents,
+  workspaceFileMimeType,
 } from "./filePath";
 import { useWorkspaceFileAssetUrlState } from "./workspaceFileAssetUrl";
 import { filePreviewPositionKey } from "./filePreviewPositions";
@@ -271,6 +273,11 @@ function FileContent(props: {
   readonly resolveVideoUri: () => Promise<string | null>;
   readonly fileContents: string | null;
   readonly fileError: string | null;
+  readonly isBinaryFile: boolean;
+  readonly nativeDocumentStatus: "open" | "closed" | "unavailable" | null;
+  readonly nativeDocumentError: string | null;
+  readonly onOpenNativeDocument?: () => void;
+  readonly onShare?: () => void;
   readonly relativePath: string;
   readonly positionKey: string | null;
   readonly threadId: ThreadId | null;
@@ -358,6 +365,39 @@ function FileContent(props: {
 
   if (props.activeMode === "preview" && isBrowserFile) {
     return <WorkspaceFileWebPreview uri={props.previewUri} />;
+  }
+
+  if (props.nativeDocumentStatus === "open") {
+    return <FilePreviewLoading message={gt("Opening in file viewer...")} />;
+  }
+
+  if (props.nativeDocumentStatus === "closed") {
+    return (
+      <View className="flex-1 items-center justify-center bg-sheet px-6">
+        <EmptyState
+          title={basename(props.relativePath)}
+          detail={gt("Open this file in the file viewer or save and share it.")}
+          actionLabel={props.onOpenNativeDocument ? gt("Open in file viewer") : undefined}
+          onAction={props.onOpenNativeDocument}
+        />
+      </View>
+    );
+  }
+
+  if (props.nativeDocumentStatus === "unavailable" || props.isBinaryFile) {
+    return (
+      <View className="flex-1 items-center justify-center bg-sheet px-6">
+        <EmptyState
+          title={gt("No preview for this file")}
+          detail={
+            props.nativeDocumentError ??
+            gt("No app on this device can show this format. Save or share it to open it elsewhere.")
+          }
+          actionLabel={props.onShare ? gt("Save or share") : undefined}
+          onAction={props.onShare}
+        />
+      </View>
+    );
   }
 
   if (props.fileError && props.fileContents === null) {
@@ -727,6 +767,7 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
   const isAudioFile = relativePath !== null && !isVideoFile && isAudioPreviewFile(relativePath);
   const isEpubFile = relativePath !== null && filePreviewKind({ name: relativePath }) === "epub";
   const richDocumentKind = relativePath ? richDocumentPreviewKind({ name: relativePath }) : null;
+  const isNativeDocumentFile = relativePath !== null && isNativeDocumentPreviewFile(relativePath);
   const isZipArchive = relativePath ? isZipFile({ name: relativePath, mimeType: "" }) : false;
   const isBrowserFile =
     relativePath !== null && !isVideoFile && isWorkspaceBrowserPreviewPath(relativePath);
@@ -834,15 +875,50 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
       ? {
           reference: mediaFileReference(targetPath, cwd),
           name: basename(relativePath),
-          mimeType:
-            hostPreviewMimeTypeFromExtension(relativePath.slice(relativePath.lastIndexOf("."))) ??
-            "application/octet-stream",
+          mimeType: workspaceFileMimeType(relativePath),
           environmentId,
           ...(threadId === null ? {} : { threadId }),
           resource: shareResource,
         }
       : undefined;
   const mediaActions = useMediaActions(mediaSource);
+  const isBinaryFile = needsDecodedText && !decodedTextPending && decodedText === null;
+  const nativeDocumentSource: FilePreviewSource | null =
+    environmentId !== null && relativePath !== null && shareResource !== null
+      ? {
+          kind: "document",
+          name: basename(relativePath),
+          mimeType: workspaceFileMimeType(relativePath),
+          environmentId,
+          resource: shareResource,
+          ...(mediaSource ? { actionsSource: mediaSource } : {}),
+        }
+      : null;
+  const [nativeViewerState, setNativeViewerState] = useState<{
+    readonly path: string;
+    readonly status: "open" | "closed" | "unavailable";
+    readonly error: string | null;
+  } | null>(null);
+  const pendingNativeError = useRef<string | null>(null);
+  const activeNativeState =
+    relativePath !== null && nativeViewerState?.path === relativePath ? nativeViewerState : null;
+  if (
+    isNativeDocumentFile &&
+    !metadataPending &&
+    metadata.error === null &&
+    directoryPath === null &&
+    nativeDocumentSource !== null &&
+    activeNativeState === null &&
+    relativePath !== null
+  ) {
+    setNativeViewerState({ path: relativePath, status: "open", error: null });
+    setFullScreenPreview(nativeDocumentSource);
+  }
+  const openNativeDocument = () => {
+    if (relativePath === null || nativeDocumentSource === null) return;
+    setNativeViewerState({ path: relativePath, status: "open", error: null });
+    setFullScreenPreview(nativeDocumentSource);
+  };
   const videoSource: MediaVideoPreviewSource | null =
     environmentId !== null &&
     relativePath !== null &&
@@ -1025,6 +1101,15 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
             onPress: () => copyTextWithHaptic(fileContents),
           } as const)
         : null,
+      (isNativeDocumentFile || isBinaryFile) && nativeDocumentSource !== null
+        ? ({
+            id: "open-viewer",
+            title: gt("Open in file viewer"),
+            icon: "arrow.up.left.and.arrow.down.right",
+            inline: false,
+            onPress: openNativeDocument,
+          } as const)
+        : null,
       isPdfFile({ name: relativePath }) && previewUri !== null
         ? ({
             id: "open-pdf",
@@ -1091,6 +1176,23 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
       return;
     }
     handleReturnToThread();
+  };
+  const handleNativeOpenError = (error: unknown) => {
+    pendingNativeError.current = nativeViewerErrorMessage(error);
+  };
+  const handleFullScreenPreviewClose = () => {
+    setFullScreenPreview(null);
+    const message = pendingNativeError.current;
+    pendingNativeError.current = null;
+    if (activeNativeState?.status !== "open" || relativePath === null) return;
+    if (message) {
+      setNativeViewerState({ path: relativePath, status: "unavailable", error: message });
+      return;
+    }
+    setNativeViewerState({ path: relativePath, status: "closed", error: null });
+    if (!fileInspector.supported) {
+      handleBack();
+    }
   };
 
   if (environmentId === null || (threadId !== null && selectedThread === null)) {
@@ -1227,6 +1329,15 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
           resolveVideoUri={assetPreview.refresh}
           fileContents={fileContents}
           fileError={decodedTextPending ? null : fileQuery.error}
+          isBinaryFile={isBinaryFile}
+          nativeDocumentStatus={
+            isNativeDocumentFile
+              ? (activeNativeState?.status ?? "open")
+              : (activeNativeState?.status ?? null)
+          }
+          nativeDocumentError={activeNativeState?.error ?? null}
+          onOpenNativeDocument={nativeDocumentSource !== null ? openNativeDocument : undefined}
+          onShare={mediaSource ? () => void mediaActions.share() : undefined}
           initialLine={targetLine}
           relativePath={relativePath}
           positionKey={readingPositionKey}
@@ -1241,7 +1352,8 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
       </ScreenContent>
       <FilePreviewModal
         source={fullScreenPreview}
-        onRequestClose={() => setFullScreenPreview(null)}
+        onRequestClose={handleFullScreenPreviewClose}
+        {...(activeNativeState?.status === "open" ? { onOpenError: handleNativeOpenError } : {})}
       />
     </View>,
   );

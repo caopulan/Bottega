@@ -11,7 +11,12 @@ import type { AppBarAction } from "../../components/ui/AppBar.types";
 import { m, type MessageResolver } from "../../i18n/messages";
 import type { FileRenderedMode } from "../../lib/attachmentDocumentPresentation";
 import { isPdfFile } from "../../lib/filePreview";
-import { isAudioPreviewFile, isMarkdownPreviewFile, isVideoPreviewFile } from "./filePath";
+import {
+  isAudioPreviewFile,
+  isMarkdownPreviewFile,
+  isNativeDocumentPreviewFile,
+  isVideoPreviewFile,
+} from "./filePath";
 
 export type FileViewMode = "preview" | "source";
 
@@ -36,7 +41,8 @@ function isFixedWorkspacePreviewFile(path: string): boolean {
     isAudioPreviewFile(path) ||
     isPdfFile({ name: path }) ||
     filePreviewKind({ name: path }) === "epub" ||
-    richDocumentPreviewKind({ name: path }) !== null
+    richDocumentPreviewKind({ name: path }) !== null ||
+    isNativeDocumentPreviewFile(path)
   );
 }
 

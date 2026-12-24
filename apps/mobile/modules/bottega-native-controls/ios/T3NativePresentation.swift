@@ -172,16 +172,45 @@ func presentWhenReady(
     return
   }
   if callbacks.isCancelled?() == true { return }
-  callbacks.configure?(presenter)
-  presenter.present(viewController, animated: animated) {
-    callbacks.onPresented?()
-  }
-  if viewController.presentingViewController == nil {
+  if presenter.presentedViewController != nil || presenter.isBeingPresented || presenter.isBeingDismissed {
     callbacks.onFailure(NSError(
       domain: "T3NativePresentation",
       code: 4,
       userInfo: [NSLocalizedDescriptionKey: "Could not present the viewer right now. Please try again."]
     ))
+    return
+  }
+  callbacks.configure?(presenter)
+  var completed = false
+  var failed = false
+  presenter.present(viewController, animated: animated) {
+    completed = true
+    guard !failed else {
+      if viewController.presentingViewController != nil && !viewController.isBeingDismissed {
+        viewController.dismiss(animated: false)
+      }
+      return
+    }
+    callbacks.onPresented?()
+  }
+  // Remote controllers (QLPreviewController, UIActivityViewController) attach asynchronously while
+  // their extension boots, so presentingViewController is still nil right after present() returns.
+  if viewController.presentingViewController == nil {
+    DispatchQueue.main.asyncAfter(deadline: .now() + 6.0) { [weak viewController, weak presenter] in
+      guard !completed else { return }
+      let isAttached =
+        viewController?.presentingViewController != nil
+        || viewController?.isBeingPresented == true
+        || viewController?.viewIfLoaded?.window != nil
+        || (viewController != nil && presenter?.presentedViewController === viewController)
+      guard !isAttached else { return }
+      failed = true
+      callbacks.onFailure(NSError(
+        domain: "T3NativePresentation",
+        code: 4,
+        userInfo: [NSLocalizedDescriptionKey: "Could not present the viewer right now. Please try again."]
+      ))
+    }
   }
 }
 
@@ -268,6 +297,7 @@ func presentFileShare(
     animated: true,
     resolvePresenter: resolvePresenter,
     callbacks: T3PresentationCallbacks(
+      isCancelled: { settled },
       configure: { presenter in
         let validSource = visibleShareAnchor(resolveSource())
         activity.overrideUserInterfaceStyle = validSource?.traitCollection.userInterfaceStyle
