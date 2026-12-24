@@ -68,7 +68,13 @@ export function TokenFlowDashboard({
       sandbox="allow-scripts"
       srcDoc={html}
       className="block w-full border-0"
-      style={{ height: height || 400, visibility: height ? "visible" : "hidden" }}
+      // Avoid visibility: hidden on a sandboxed cross-origin iframe: Chromium/Electron
+      // render-throttles it and suppresses ResizeObserver before height is reported.
+      style={{
+        height: height || 400,
+        opacity: height ? 1 : 0,
+        pointerEvents: height ? undefined : "none",
+      }}
       onLoad={(event) => event.currentTarget.contentWindow?.postMessage(message, "*")}
       onError={onFailure}
     />

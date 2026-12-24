@@ -3528,6 +3528,7 @@
       syncHourlyControls();
       if (hourlyPayload) renderHourlyInsights();
       syncAllTrackIndicators();
+      syncHeight(true);
     }
 
     function sendHeight(height) {
@@ -3538,6 +3539,13 @@
     let lastWidth = 0;
     let lastHeight = 0;
     const main = document.querySelector('main');
+    function syncHeight(force = false) {
+      const nextHeight = main.offsetHeight;
+      if (nextHeight > 0 && (force || lastHeight !== nextHeight)) {
+        lastHeight = nextHeight;
+        sendHeight(lastHeight);
+      }
+    }
     const layout = new ResizeObserver(() => {
       if (!dailyTrendPayload) return;
       if (lastWidth !== main.clientWidth) {
@@ -3545,10 +3553,7 @@
         dashboardCharts().forEach(chart => chart.resize({ silent: true }));
         syncAllTrackIndicators();
       }
-      if (lastHeight !== main.offsetHeight) {
-        lastHeight = main.offsetHeight;
-        sendHeight(lastHeight);
-      }
+      syncHeight();
     });
     layout.observe(main);
     document.addEventListener('pointermove', handleActivityTooltip);

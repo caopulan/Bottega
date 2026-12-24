@@ -955,6 +955,7 @@ interface CloudAccountSource {
   readonly baseReport: TokenFlowReport;
   readonly supportsDeviceFilter: boolean;
   readonly devices: readonly TokenFlowAccountDevice[];
+  readonly realDeviceIds: Set<string>;
 }
 
 function environmentStatusHint(
@@ -983,7 +984,6 @@ function resolveCatalog(
     const env = byId.get(reportEntry.environmentId);
     const accountKey =
       reportEntry.data.accountId ?? `server:${env?.status?.serverUrl ?? reportEntry.environmentId}`;
-    if (cloudMap.has(accountKey)) continue;
     const supportsDeviceFilter =
       reportEntry.data.accountDevices !== undefined ||
       reportEntry.data.devices.some((d) => d.deviceId !== undefined);
@@ -1000,12 +1000,49 @@ function resolveCatalog(
             ]
           : [],
       );
+    const realDeviceIds = new Set<string>();
+    for (const device of reportEntry.data.accountDevices ?? []) realDeviceIds.add(device.id);
+    for (const row of reportEntry.data.devices) {
+      if (row.deviceId) realDeviceIds.add(row.deviceId);
+    }
+    if (env?.status?.deviceId) realDeviceIds.add(env.status.deviceId);
+
+    // Same Token Flow account may be reached via alias hostnames or a server omitting accountId;
+    // overlapping cloud device IDs identify the same account.
+    const existing =
+      cloudMap.get(accountKey) ??
+      [...cloudMap.values()].find((source) =>
+        [...realDeviceIds].some((id) => source.realDeviceIds.has(id)),
+      );
+    if (existing) {
+      const richer =
+        (!existing.supportsDeviceFilter && supportsDeviceFilter) ||
+        (!existing.baseReport.accountId && Boolean(reportEntry.data.accountId)) ||
+        (existing.baseReport.accountDevices === undefined &&
+          reportEntry.data.accountDevices !== undefined);
+      if (richer) {
+        const mergedIds = new Set([...existing.realDeviceIds, ...realDeviceIds]);
+        cloudMap.delete(existing.accountKey);
+        cloudMap.set(accountKey, {
+          accountKey,
+          hostEnvironmentId: reportEntry.environmentId,
+          baseReport: reportEntry.data,
+          supportsDeviceFilter,
+          devices,
+          realDeviceIds: mergedIds,
+        });
+      } else {
+        for (const id of realDeviceIds) existing.realDeviceIds.add(id);
+      }
+      continue;
+    }
     cloudMap.set(accountKey, {
       accountKey,
       hostEnvironmentId: reportEntry.environmentId,
       baseReport: reportEntry.data,
       supportsDeviceFilter,
       devices,
+      realDeviceIds,
     });
   }
 

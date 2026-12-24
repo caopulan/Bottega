@@ -156,3 +156,50 @@ it("renders OpenClaw and Hermes bots on Overview and drills into a bot's session
   await userEvent.click(allBots);
   expect(selections.at(-1)).toEqual({ view: "bots", offset: 0 });
 });
+
+it("renders the sandboxed Token Flow dashboard iframe without visibility:hidden and sizes to content", async () => {
+  const reportWithDashboard: TokenFlowReport = {
+    ...overviewReport,
+    trend: [{ date: "2026-12-20", tokens: 10000, cost: 0.12 }],
+    dashboard: {
+      from: "2026-11-21",
+      to: "2026-12-20",
+      input: 8500,
+      output: 1500,
+      reasoning: 0,
+      agents: [
+        { name: "openclaw", tokens: 6000, cost: 0.07, unpriced: 0 },
+        { name: "hermes", tokens: 4000, cost: 0.05, unpriced: 0 },
+      ],
+      models: [
+        { name: "openclaw / gemini-4-hydrogen", tokens: 6000, cost: 0.07, unpriced: 0 },
+        { name: "hermes / kimi-k2.6", tokens: 4000, cost: 0.05, unpriced: 0 },
+      ],
+      devices: [{ name: "Mac", tokens: 10000, cost: 0.12, unpriced: 0 }],
+      deviceCount: 1,
+      history: [],
+    },
+  };
+
+  await using screen = await render(
+    <TokenFlowPanel state={makePanelState({ report: reportWithDashboard })} />,
+  );
+
+  const iframe = screen.getByTitle("Token Flow");
+  await expect.element(iframe).toBeVisible();
+  await expect
+    .poll(() => {
+      const el = iframe.element();
+      return {
+        visibility: el.style.visibility,
+        opacity: el.style.opacity,
+        height: Number.parseInt(el.style.height, 10),
+      };
+    })
+    .toEqual({
+      visibility: "",
+      opacity: "1",
+      height: expect.any(Number),
+    });
+  expect(Number.parseInt(iframe.element().style.height, 10)).toBeGreaterThan(400);
+});

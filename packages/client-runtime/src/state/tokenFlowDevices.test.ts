@@ -452,4 +452,127 @@ describe("Unified Token Flow multi-device aggregation", () => {
       },
     ]);
   });
+
+  it("deduplicates the same cloud account reached via alias server hostnames or without accountId", () => {
+    const legacyServer = "https://tokenusage.renaissancemind.ai";
+    const defaultServer = "https://tokenflow.renaissancemind.ai";
+    const entries = [
+      makeEntry(host, {
+        account: "device",
+        deviceId: "dev_mac",
+        deviceName: "Mac",
+        serverUrl: legacyServer,
+      }),
+      makeEntry(win, {
+        account: "device",
+        deviceId: "dev_win",
+        deviceName: "Windows",
+        serverUrl: defaultServer,
+      }),
+    ];
+
+    const sharedDevices = [
+      {
+        name: "Mac",
+        detail: null,
+        deviceId: "dev_mac",
+        tokens: 1000,
+        cached: 200,
+        output: 100,
+        cost: 0.5,
+        unpriced: false,
+      },
+      {
+        name: "Windows",
+        detail: null,
+        deviceId: "dev_win",
+        tokens: 500,
+        cached: 100,
+        output: 50,
+        cost: 0.25,
+        unpriced: false,
+      },
+    ];
+    const sharedAccountDevices = [
+      { id: "dev_mac", name: "Mac", lastSyncAt: "2026-12-23T00:00:00Z" },
+      { id: "dev_win", name: "Windows", lastSyncAt: "2026-12-23T00:00:00Z" },
+    ];
+    const reportFromLegacyHost = makeReport({
+      accountId: `${legacyServer}\0usr_1`,
+      accountDevices: sharedAccountDevices,
+      tokens: 1500,
+      cost: 0.75,
+      devices: sharedDevices,
+    });
+    const reportFromDefaultHost = makeReport({
+      accountId: `${defaultServer}\0usr_1`,
+      accountDevices: sharedAccountDevices,
+      tokens: 1500,
+      cost: 0.75,
+      devices: sharedDevices,
+    });
+    const reportWithoutAccountId = makeReport({
+      tokens: 1500,
+      cost: 0.75,
+      devices: sharedDevices,
+    });
+
+    const unifiedAlias = resolveUnifiedTokenFlow({
+      entries,
+      days: 30,
+      selection: { view: "overview", offset: 0 },
+      selectedDeviceKey: null,
+      baseReports: [
+        {
+          environmentId: host,
+          input: { view: "cloud", days: 30, offset: 0 },
+          data: reportFromLegacyHost,
+          isPending: false,
+          error: null,
+        },
+        {
+          environmentId: win,
+          input: { view: "cloud", days: 30, offset: 0 },
+          data: reportFromDefaultHost,
+          isPending: false,
+          error: null,
+        },
+      ],
+      viewReports: [],
+    });
+
+    expect(unifiedAlias.requests).toHaveLength(1);
+    expect(unifiedAlias.deviceOptions.map((d) => d.label)).toEqual(["Mac", "Windows"]);
+    expect(unifiedAlias.report?.tokens).toBe(1500);
+    expect(unifiedAlias.report?.devices.map((d) => d.name)).toEqual(["Mac", "Windows"]);
+
+    const unifiedMissingAccountId = resolveUnifiedTokenFlow({
+      entries,
+      days: 30,
+      selection: { view: "overview", offset: 0 },
+      selectedDeviceKey: null,
+      baseReports: [
+        {
+          environmentId: host,
+          input: { view: "cloud", days: 30, offset: 0 },
+          data: reportWithoutAccountId,
+          isPending: false,
+          error: null,
+        },
+        {
+          environmentId: win,
+          input: { view: "cloud", days: 30, offset: 0 },
+          data: reportFromDefaultHost,
+          isPending: false,
+          error: null,
+        },
+      ],
+      viewReports: [],
+    });
+
+    expect(unifiedMissingAccountId.requests).toHaveLength(1);
+    expect(unifiedMissingAccountId.requests[0]?.environmentId).toBe(win);
+    expect(unifiedMissingAccountId.report?.tokens).toBe(1500);
+    expect(unifiedMissingAccountId.report?.devices.map((d) => d.name)).toEqual(["Mac", "Windows"]);
+  });
 });
