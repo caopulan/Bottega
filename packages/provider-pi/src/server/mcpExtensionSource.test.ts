@@ -7,7 +7,11 @@ import * as NodeVM from "node:vm";
 import { assert, describe, it } from "@effect/vitest";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@renaissancemind/provider-core/server/runtimeInstructions";
 
-import { PI_T3_MCP_EXTENSION_SOURCE, PI_T3_SERVICE_TIER_COMMAND } from "./mcpExtensionSource.ts";
+import {
+  PI_INSTRUCTIONS_COMMAND,
+  PI_T3_MCP_EXTENSION_SOURCE,
+  PI_T3_SERVICE_TIER_COMMAND,
+} from "./mcpExtensionSource.ts";
 import { loadMcpBridge } from "./mcpBridge.testkit.ts";
 
 type RequestHook = (
@@ -649,6 +653,12 @@ describe("Pi tool discovery permissions", () => {
 async function loadRequestHook() {
   const handlers = new Map<string, RequestHook>();
   const commands = new Map<string, CommandHandler>();
+  const starts: Array<
+    (
+      event: { systemPrompt: string; systemPromptOptions?: { sections: Record<string, string> } },
+      ctx: { isProjectTrusted: () => boolean },
+    ) => { systemPrompt: string } | undefined
+  > = [];
   const source = NodeModule.stripTypeScriptTypes(
     PI_T3_MCP_EXTENSION_SOURCE.replace(/^import .*;$/gm, "").replace(
       "export default async function",
@@ -657,8 +667,12 @@ async function loadRequestHook() {
   );
   await NodeVM.runInNewContext(`${source}\nt3McpExtension(pi)`, {
     process: { env: {} },
+    Buffer,
     pi: {
-      on: (name: string, handler: RequestHook) => handlers.set(name, handler),
+      on: (name: string, handler: RequestHook | (typeof starts)[number]) => {
+        if (name === "before_agent_start") starts.push(handler as (typeof starts)[number]);
+        else handlers.set(name, handler as RequestHook);
+      },
       registerCommand: (name: string, options: { handler: CommandHandler }) =>
         commands.set(name, options.handler),
     },
@@ -667,8 +681,35 @@ async function loadRequestHook() {
   const setServiceTier = commands.get(PI_T3_SERVICE_TIER_COMMAND);
   assert.isDefined(hook);
   assert.isDefined(setServiceTier);
-  return Object.assign(hook!, { setServiceTier: setServiceTier! });
+  return Object.assign(hook!, {
+    setServiceTier: setServiceTier!,
+    starts,
+    setInstructions: commands.get(PI_INSTRUCTIONS_COMMAND)!,
+  });
 }
+
+it("sets and clears multiline instructions on Pi without an MCP connection", async () => {
+  const { starts, setInstructions } = await loadRequestHook();
+  const ctx = { isProjectTrusted: () => true };
+  const start = (sections?: Record<string, string>) => {
+    let systemPrompt = "base";
+    for (const handler of starts) {
+      const event = sections
+        ? { systemPrompt, systemPromptOptions: { sections } }
+        : { systemPrompt };
+      systemPrompt = handler(event, ctx)?.systemPrompt ?? systemPrompt;
+    }
+    return systemPrompt;
+  };
+  const text = "中文\nWrite tests";
+  await setInstructions(Buffer.from(text).toString("base64"));
+  assert.equal(start(), "base\n\n" + text);
+  const sections = {};
+  assert.equal(start(sections), "base");
+  assert.deepEqual(sections, { bottega_user_instructions: text });
+  await setInstructions("");
+  assert.equal(start(), "base");
+});
 
 describe("Pi service tier", () => {
   it("sends only a tier the active model advertises, until Standard clears it", async () => {

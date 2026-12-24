@@ -1,7 +1,10 @@
 import { workspaceDirectoryMissing } from "../workspace/WorkspacePaths.ts";
 import { AgentScope } from "@renaissancemind/shared/AgentScope";
 import * as KeyedLock from "@renaissancemind/shared/KeyedLock";
-import { resolveProjectSettings } from "@renaissancemind/shared/projectSettings";
+import {
+  resolveAgentInstructions,
+  resolveProjectSettings,
+} from "@renaissancemind/shared/projectSettings";
 import {
   CommandId,
   isOrchestrationV2WorkActive,
@@ -2633,6 +2636,22 @@ export const layerWithOptions = (
               modelFamily: normalizeModelMetricLabel(model),
             },
           });
+        const instructionsFor = (
+          input: Pick<ProviderAdapter.ProviderAdapterV2TurnInput, "appThread">,
+        ) =>
+          Option.isNone(serverSettings)
+            ? Effect.undefined
+            : serverSettings.value.getSettings.pipe(
+                Effect.map((settings) => {
+                  const text = resolveAgentInstructions(
+                    settings,
+                    input.appThread.projectId,
+                    runtime.instanceId,
+                  );
+                  return text ? `<user_instructions>\n${text}\n</user_instructions>` : undefined;
+                }),
+                Effect.orElseSucceed(() => undefined),
+              );
         // A start, continuation or compaction keeps the session busy until its turn.terminal.
         const busyTurn = <E>(
           input: Pick<
@@ -2839,16 +2858,22 @@ export const layerWithOptions = (
             ),
           startTurn: (input) =>
             busyTurn(input, () =>
-              runtime
-                .startTurn({ ...input, agentFeedback: "off" })
-                .pipe(turnMetrics("send", input.modelSelection.model)),
+              instructionsFor(input).pipe(
+                Effect.flatMap((agentInstructions) =>
+                  runtime.startTurn({ ...input, agentFeedback: "off", agentInstructions }),
+                ),
+                turnMetrics("send", input.modelSelection.model),
+              ),
             ),
           ...(runtime.resumeTurn === undefined
             ? {}
             : {
                 resumeTurn: (input: ProviderAdapter.ProviderAdapterV2ResumeTurnInput) =>
                   busyTurn(input, () =>
-                    runtime.resumeTurn!(input).pipe(
+                    instructionsFor(input).pipe(
+                      Effect.flatMap((agentInstructions) =>
+                        runtime.resumeTurn!({ ...input, agentInstructions }),
+                      ),
                       turnMetrics("resume", input.modelSelection.model),
                     ),
                   ),

@@ -156,6 +156,42 @@ it.effect("refuses a preferences update when the caller's turn ends while it wai
   }),
 );
 
+it.effect(
+  "updates instructions without exposing other providers’ instructions to the caller",
+  () => {
+    const id = ProviderInstanceId.make("codex_work");
+    const patch = {
+      agentInstructions: "Write concise replies",
+      providerAgentInstructions: { [id]: { mode: "append" as const, text: "Use Chinese" } },
+    };
+    let saved: ServerSettingsPatch | undefined;
+    return Effect.gen(function* () {
+      const toolkit = yield* EnvironmentToolkit;
+      const result = yield* toolkit
+        .handle("bottega_environment_preferences_update", patch)
+        .pipe(Stream.unwrap, Stream.runCollect);
+      expect(saved).toEqual(patch);
+      expect(result.at(-1)?.result).not.toHaveProperty("providerAgentInstructions");
+      expect(result.at(-1)?.result).not.toHaveProperty("agentInstructions");
+    }).pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(EnvironmentHandlers.layer).pipe(
+          Layer.provideMerge(
+            layerEnvironment({
+              getThreadShell: () => Effect.succeed(liveThreadShell(threadId)),
+              updateSettings: (value) =>
+                Effect.sync(() => {
+                  saved = value;
+                  return { ...DEFAULT_SERVER_SETTINGS, ...patch };
+                }),
+            }),
+          ),
+        ),
+      ),
+    );
+  },
+);
+
 it("keeps agent feedback out of the preferences agents read and write", () => {
   expect(
     EnvironmentHandlers.preferences({

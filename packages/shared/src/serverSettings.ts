@@ -415,6 +415,7 @@ export function applyServerSettingsPatch(
     sourceControlHosts: sourceControlHostsPatch,
     usagePriceOverrides: usagePriceOverridesPatch,
     usageModelAliases: usageModelAliasesPatch,
+    providerAgentInstructions: providerInstructionsPatch,
     mcpServers: mcpServersPatch,
     // Entry replacement: deepMerge would keep keys the client meant to clear.
     projectSettingsOverrides: projectSettingsOverridesPatch,
@@ -654,6 +655,14 @@ export function applyServerSettingsPatch(
           usageModelAliases: mergeSettingsEntries(
             current.usageModelAliases,
             usageModelAliasesPatch,
+          ),
+        }
+      : {}),
+    ...(providerInstructionsPatch !== undefined
+      ? {
+          providerAgentInstructions: mergeSettingsEntries(
+            current.providerAgentInstructions,
+            providerInstructionsPatch,
           ),
         }
       : {}),

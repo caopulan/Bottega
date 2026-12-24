@@ -62,13 +62,15 @@ const EnvironmentReadTool = Tool.make("bottega_environment_read", {
 const EnvironmentPreferencesTool = Tool.make("bottega_environment_preferences_update", {
   ...shared,
   description:
-    "Update environment-wide preferences. Live full-access or default caller thread only. Omitted fields are unchanged; `customInstructions: ''` clears it.",
+    "Update environment-wide preferences. Live full-access or default caller thread only. Omitted fields are unchanged. Only change agent instructions on explicit request. Set agentInstructions to an empty string to clear shared instructions. Key providerAgentInstructions by instance ID, with null to inherit. Instruction text is not returned.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     defaultThreadEnvMode: ServerSettingsPatch.fields.defaultThreadEnvMode,
     newWorktreesStartFromOrigin: ServerSettingsPatch.fields.newWorktreesStartFromOrigin,
     enableProviderUpdateChecks: ServerSettingsPatch.fields.enableProviderUpdateChecks,
     backgroundActivity: Schema.optionalKey(Schema.Struct({ profile: BackgroundActivityProfile })),
+    agentInstructions: ServerSettingsPatch.fields.agentInstructions,
+    providerAgentInstructions: ServerSettingsPatch.fields.providerAgentInstructions,
     sourceControlWritingStyle: ServerSettingsPatch.fields.sourceControlWritingStyle,
   }),
   success: Schema.Struct(PreferenceFields),

@@ -1330,6 +1330,13 @@ export const WorktreeCleanup = Schema.NullOr(
 );
 export type WorktreeCleanup = typeof WorktreeCleanup.Type;
 
+export const AGENT_INSTRUCTIONS_MAX_LENGTH = 8_000;
+const AgentInstructions = TrimmedString.check(Schema.isMaxLength(AGENT_INSTRUCTIONS_MAX_LENGTH));
+const ProviderAgentInstructions = Schema.Struct({
+  mode: Schema.Literals(["append", "replace", "off"]),
+  text: AgentInstructions,
+});
+
 export const PROJECT_SCOPED_SERVER_SETTING_KEYS = [
   "worktreeCleanup",
   "defaultModelSelection",
@@ -1343,6 +1350,7 @@ export const PROJECT_SCOPED_SERVER_SETTING_KEYS = [
   "enableAgentDeviceAccess",
   "autoApproveConsent",
   "textGenerationModelSelection",
+  "agentInstructions",
   "threadTitleInstructions",
   "sourceControlWriterModelSelection",
   "reviewGuideModelSelection",
@@ -1384,6 +1392,7 @@ export const ProjectSettingsOverrides = Schema.Struct({
   autoApproveConsent: Schema.optionalKey(Schema.Boolean),
   enableAgentDeviceAccess: Schema.optionalKey(Schema.Boolean),
   textGenerationModelSelection: Schema.optionalKey(ModelSelection),
+  agentInstructions: Schema.optionalKey(AgentInstructions),
   threadTitleInstructions: Schema.optionalKey(TrimmedString),
   sourceControlWriterModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   reviewGuideModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
@@ -1753,6 +1762,10 @@ export const ServerSettings = Schema.Struct({
         ],
       }),
     ),
+  ),
+  agentInstructions: AgentInstructions.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  providerAgentInstructions: Schema.Record(ProviderInstanceId, ProviderAgentInstructions).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
   ),
   threadTitleInstructions: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   branchNamingMode: BranchNamingMode.pipe(
@@ -2435,6 +2448,7 @@ export const ServerSettingsPatch = Schema.Struct({
   addProjectBaseDirectory: Schema.optionalKey(TrimmedString),
   ghqCloneLayout: Schema.optionalKey(Schema.Boolean),
   textGenerationModelSelection: Schema.optionalKey(ModelSelectionPatch),
+  agentInstructions: Schema.optionalKey(AgentInstructions),
   threadTitleInstructions: Schema.optionalKey(TrimmedString),
   branchNamingMode: Schema.optionalKey(BranchNamingMode),
   branchNamePrefix: Schema.optionalKey(TrimmedString),
@@ -2489,6 +2503,9 @@ export const ServerSettingsPatch = Schema.Struct({
    * Each entry replaces one server; `null` removes it. A sensitive variable
    * sent back with `valueRedacted` and no value keeps its stored secret.
    */
+  providerAgentInstructions: Schema.optionalKey(
+    Schema.Record(ProviderInstanceId, Schema.NullOr(ProviderAgentInstructions)),
+  ),
   mcpServers: Schema.optionalKey(Schema.Record(McpServerName, Schema.NullOr(McpServerConfig))),
   disabledSkills: Schema.optionalKey(DisabledSkills),
 });

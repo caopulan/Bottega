@@ -10,6 +10,7 @@ export const BOTTEGA_MCP_URL_ENV = "BOTTEGA_MCP_URL";
 export const BOTTEGA_MCP_BEARER_ENV = "BOTTEGA_MCP_BEARER_TOKEN";
 export const BOTTEGA_PI_RUNTIME_MODE_ENV = "BOTTEGA_PI_RUNTIME_MODE";
 export const BOTTEGA_PI_MCP_EXTENSION_PATH_ENV = "BOTTEGA_PI_MCP_EXTENSION_PATH";
+export const PI_INSTRUCTIONS_COMMAND = "bottega-instructions";
 export const PI_T3_SERVICE_TIER_COMMAND = "t3-service-tier";
 // Anthropic models with fast mode (the `speed` field, no beta header); Pi's catalog lists no tiers for them.
 export const PI_ANTHROPIC_FAST_MODE_MODELS = [
@@ -330,6 +331,23 @@ function createMcpClient(endpoint: string, token: string) {
 }
 
 export default async function t3McpExtension(pi: ExtensionAPI) {
+  let userInstructions = "";
+  pi.registerCommand(${JSON.stringify(PI_INSTRUCTIONS_COMMAND)}, {
+    description: "Set Bottega user instructions for this session",
+    handler: async (args) => {
+      userInstructions = Buffer.from(args.trim(), "base64").toString("utf8");
+    },
+  });
+  pi.on("before_agent_start", (event) => {
+    if (!userInstructions) return;
+    const sections = event.systemPromptOptions?.sections;
+    if (sections && typeof sections === "object" && event.systemPromptOptions?.forceSystemPrompt === undefined) {
+      sections.bottega_user_instructions = userInstructions;
+      return;
+    }
+    return { systemPrompt: event.systemPrompt + "\\n\\n" + userInstructions };
+  });
+
   // RPC has no trust prompt, so Pi skips an untrusted folder's protected resources. Session
   // replacement reruns this factory without project_trust, and T3 drops notices outside a turn,
   // so check each session's first turn. An explicit --no-approve is deliberate and stays quiet.

@@ -9,6 +9,7 @@ import { createModelSelection } from "./model.ts";
 import {
   clearProjectSettingsOverrides,
   hasProjectSettingsOverrides,
+  resolveAgentInstructions,
   resolveNewThreadEnvMode,
   resolveProjectSettings,
   resolveSendEnvMode,
@@ -18,6 +19,34 @@ import { applyServerSettingsPatch } from "./serverSettings.ts";
 
 const projectId = ProjectId.make("project-a");
 const otherProjectId = ProjectId.make("project-b");
+
+it("resolves instructions for the active project and account without replacing sibling rules", () => {
+  const work = ProviderInstanceId.make("codex_work");
+  const home = ProviderInstanceId.make("codex_home");
+  const inherited = ProviderInstanceId.make("claudeAgent");
+  const settings = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+    agentInstructions: "Common",
+    projectSettingsOverrides: { [projectId]: { agentInstructions: "Project" } },
+    providerAgentInstructions: {
+      [work]: { mode: "append", text: "Work" },
+      [home]: { mode: "replace", text: "Home" },
+    },
+  });
+  expect(resolveAgentInstructions(settings, projectId, inherited)).toBe("Project");
+  expect(resolveAgentInstructions(settings, otherProjectId, work)).toBe("Common\n\nWork");
+  expect(resolveAgentInstructions(settings, projectId, work)).toBe("Project\n\nWork");
+  expect(resolveAgentInstructions(settings, projectId, home)).toBe("Home");
+  const muted = applyServerSettingsPatch(settings, {
+    providerAgentInstructions: { [home]: { mode: "off", text: "Home" } },
+  });
+  expect(resolveAgentInstructions(muted, projectId, home)).toBe("");
+  const cleared = applyServerSettingsPatch(muted, {
+    providerAgentInstructions: { [home]: null },
+    projectSettingsOverrides: { [projectId]: null },
+  });
+  expect(resolveAgentInstructions(cleared, projectId, home)).toBe("Common");
+  expect(resolveAgentInstructions(cleared, projectId, work)).toBe("Common\n\nWork");
+});
 
 describe("resolveSendEnvMode", () => {
   // regression: #21404 non-git projects send from the current checkout, git repos keep their mode
