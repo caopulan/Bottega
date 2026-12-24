@@ -1030,6 +1030,11 @@ it.live.each(accountSwitchModes)(
         instanceId: ProviderInstanceId;
         nativeId: string | null | undefined;
       }> = [];
+      const unloads: Array<{
+        instanceId: ProviderInstanceId;
+        nativeId: string | null | undefined;
+      }> = [];
+      const activeWriterByNativeThread = new Map<string, ProviderInstanceId>();
       const messages: string[] = [];
       const capabilities = mode === "pooled" ? pooledCapabilities : exclusiveCapabilities;
       const adapters = [providerInstanceId, targetId].map((instanceId) => {
@@ -1038,20 +1043,71 @@ it.live.each(accountSwitchModes)(
           ...base,
           openSession: (input) =>
             base.openSession(input).pipe(
+              Effect.tap(() =>
+                Effect.addFinalizer(() =>
+                  Effect.sync(() => {
+                    for (const [nativeId, holder] of activeWriterByNativeThread) {
+                      if (holder === instanceId) activeWriterByNativeThread.delete(nativeId);
+                    }
+                  }),
+                ),
+              ),
               Effect.map((session) => ({
                 ...session,
-                resumeThread: (input) =>
+                ensureThread: (threadInput) =>
+                  session.ensureThread(threadInput).pipe(
+                    Effect.tap((providerThread) =>
+                      Effect.sync(() => {
+                        const nativeId = providerThread.nativeThreadRef?.nativeId;
+                        if (!separateHome && nativeId != null) {
+                          activeWriterByNativeThread.set(nativeId, instanceId);
+                        }
+                      }),
+                    ),
+                  ),
+                resumeThread: (threadInput) =>
                   Effect.gen(function* () {
+                    const nativeId = threadInput.providerThread.nativeThreadRef?.nativeId;
+                    if (!separateHome && nativeId != null) {
+                      const holder = activeWriterByNativeThread.get(nativeId);
+                      if (holder !== undefined && holder !== instanceId) {
+                        const detail = `thread ${nativeId} already has an active writer (${holder})`;
+                        return yield* new ProviderAdapter.ProviderAdapterThreadInUseError({
+                          driver,
+                          providerThreadId: threadInput.providerThread.id,
+                          detail,
+                          cause: new Error(detail),
+                        });
+                      }
+                      activeWriterByNativeThread.set(nativeId, instanceId);
+                    }
                     resumes.push({
                       instanceId,
-                      nativeId: input.providerThread.nativeThreadRef?.nativeId,
+                      nativeId,
                     });
-                    return yield* session.resumeThread(input);
+                    return yield* session.resumeThread(threadInput);
                   }),
-                startTurn: (input) =>
+                ...(mode === "pooled"
+                  ? {
+                      unloadThread: (unloadInput: {
+                        readonly providerThread: OrchestrationV2ProviderThread;
+                      }) =>
+                        Effect.sync(() => {
+                          const nativeId = unloadInput.providerThread.nativeThreadRef?.nativeId;
+                          unloads.push({ instanceId, nativeId });
+                          if (
+                            nativeId != null &&
+                            activeWriterByNativeThread.get(nativeId) === instanceId
+                          ) {
+                            activeWriterByNativeThread.delete(nativeId);
+                          }
+                        }),
+                    }
+                  : {}),
+                startTurn: (turnInput) =>
                   Effect.gen(function* () {
-                    messages.push(input.message.text);
-                    yield* session.startTurn(input);
+                    messages.push(turnInput.message.text);
+                    yield* session.startTurn(turnInput);
                   }),
               })),
             ),
@@ -1185,6 +1241,12 @@ it.live.each(accountSwitchModes)(
         assert.equal(returnedThread.providerInstanceId, providerInstanceId);
         assert.isEmpty(third.contextHandoffs);
         assert.deepEqual(messages, ["first", "second", "third"]);
+        if (mode === "pooled") {
+          assert.deepEqual(unloads, [
+            { instanceId: providerInstanceId, nativeId: originalThread.nativeThreadRef?.nativeId },
+            { instanceId: targetId, nativeId: originalThread.nativeThreadRef?.nativeId },
+          ]);
+        }
       }).pipe(Effect.provide(ProviderReplayHarness.layerWithRegistry({ name }, layerRegistry)));
     }),
 );

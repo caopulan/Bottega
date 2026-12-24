@@ -344,6 +344,11 @@ export class ProviderSessionManagerV2 extends Context.Service<
 interface LiveSessionEntry {
   readonly attachedThreadIds: ReadonlySet<ThreadId>;
   readonly loadedProviderThreadKeyByThread: ReadonlyMap<ThreadId, string>;
+  /** Keyed by native thread id so pooled detach unloads threads even after providerSessionId rebinds. */
+  readonly loadedProviderThreadsByThread: ReadonlyMap<
+    ThreadId,
+    ReadonlyMap<string, OrchestrationV2ProviderThread>
+  >;
   /** null marks an unknown catalog; undefined means MCP refresh is not configured. */
   readonly openedWithLinkedEnvironments: boolean | null | undefined;
   readonly linkedEnvironmentsByThread: ReadonlyMap<ThreadId, boolean | null>;
@@ -1942,6 +1947,8 @@ export const layerWithOptions = (
           attachedThreadIds.delete(input.threadId);
           const loadedProviderThreadKeyByThread = new Map(entry.loadedProviderThreadKeyByThread);
           loadedProviderThreadKeyByThread.delete(input.threadId);
+          const loadedProviderThreadsByThread = new Map(entry.loadedProviderThreadsByThread);
+          loadedProviderThreadsByThread.delete(input.threadId);
           const linkedEnvironmentsByThread = new Map(entry.linkedEnvironmentsByThread);
           linkedEnvironmentsByThread.delete(input.threadId);
           const updated = new Map(current);
@@ -1949,6 +1956,7 @@ export const layerWithOptions = (
             ...entry,
             attachedThreadIds,
             loadedProviderThreadKeyByThread,
+            loadedProviderThreadsByThread,
             linkedEnvironmentsByThread,
           });
           return updated;
@@ -1991,6 +1999,7 @@ export const layerWithOptions = (
       const markProviderThreadLoaded = (input: {
         readonly providerSessionId: ProviderSessionId;
         readonly threadId: ThreadId;
+        readonly providerThread: OrchestrationV2ProviderThread;
         readonly providerThreadKey: string;
         readonly linkedEnvironments: boolean | null | undefined;
       }) =>
@@ -2002,6 +2011,15 @@ export const layerWithOptions = (
           }
           const loadedProviderThreadKeyByThread = new Map(entry.loadedProviderThreadKeyByThread);
           loadedProviderThreadKeyByThread.set(input.threadId, input.providerThreadKey);
+          const loadedProviderThreadsByThread = new Map(entry.loadedProviderThreadsByThread);
+          const nativeThreadId = input.providerThread.nativeThreadRef?.nativeId;
+          if (nativeThreadId != null) {
+            const loadedForThread = new Map(
+              loadedProviderThreadsByThread.get(input.threadId) ?? [],
+            );
+            loadedForThread.set(nativeThreadId, input.providerThread);
+            loadedProviderThreadsByThread.set(input.threadId, loadedForThread);
+          }
           const linkedEnvironmentsByThread = new Map(entry.linkedEnvironmentsByThread);
           if (
             input.linkedEnvironments !== undefined &&
@@ -2013,9 +2031,30 @@ export const layerWithOptions = (
           updated.set(key, {
             ...entry,
             loadedProviderThreadKeyByThread,
+            loadedProviderThreadsByThread,
             linkedEnvironmentsByThread,
           });
           return updated;
+        });
+
+      const forgetUnloadedProviderThread = (input: {
+        readonly providerSessionId: ProviderSessionId;
+        readonly threadId: ThreadId;
+        readonly nativeThreadId: string | null | undefined;
+        readonly runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime;
+      }) =>
+        Ref.update(sessions, (current) => {
+          const key = sessionKey(input.providerSessionId);
+          const latest = current.get(key);
+          if (latest?.runtime !== input.runtime || input.nativeThreadId == null) return current;
+          const existing = latest.loadedProviderThreadsByThread.get(input.threadId);
+          if (existing === undefined || !existing.has(input.nativeThreadId)) return current;
+          const loadedProviderThreadsByThread = new Map(latest.loadedProviderThreadsByThread);
+          const remaining = new Map(existing);
+          remaining.delete(input.nativeThreadId);
+          if (remaining.size === 0) loadedProviderThreadsByThread.delete(input.threadId);
+          else loadedProviderThreadsByThread.set(input.threadId, remaining);
+          return new Map(current).set(key, { ...latest, loadedProviderThreadsByThread });
         });
 
       const loadNatively = <A, E>(load: Effect.Effect<A, E>) =>
@@ -2389,13 +2428,29 @@ export const layerWithOptions = (
                     : Effect.fail(cause),
                 ),
                 Effect.tap(() =>
-                  Ref.update(sessions, (current) => {
-                    const latest = current.get(key);
-                    if (latest?.runtime !== entry.runtime || !unloadsLoadedThread) return current;
-                    const linkedEnvironmentsByThread = new Map(latest.linkedEnvironmentsByThread);
-                    linkedEnvironmentsByThread.delete(input.threadId);
-                    return new Map(current).set(key, { ...latest, linkedEnvironmentsByThread });
-                  }),
+                  forgetUnloadedProviderThread({
+                    providerSessionId: input.providerSessionId,
+                    threadId: input.threadId,
+                    nativeThreadId: pending.providerThread.nativeThreadRef?.nativeId,
+                    runtime: entry.runtime,
+                  }).pipe(
+                    Effect.andThen(
+                      Ref.update(sessions, (current) => {
+                        const latest = current.get(key);
+                        if (latest?.runtime !== entry.runtime || !unloadsLoadedThread) {
+                          return current;
+                        }
+                        const linkedEnvironmentsByThread = new Map(
+                          latest.linkedEnvironmentsByThread,
+                        );
+                        linkedEnvironmentsByThread.delete(input.threadId);
+                        return new Map(current).set(key, {
+                          ...latest,
+                          linkedEnvironmentsByThread,
+                        });
+                      }),
+                    ),
+                  ),
                 ),
                 Effect.catchCause((cause) =>
                   Effect.logWarning("orchestration-v2.driver-session.idle-unload-failed", {
@@ -2477,13 +2532,22 @@ export const layerWithOptions = (
             yield* unloadThread({ providerThread: input.providerThread }).pipe(
               Effect.timeout(UNLOAD_THREAD_TIMEOUT_MS),
               Effect.tap(() =>
-                Ref.update(sessions, (current) => {
-                  const latest = current.get(key);
-                  if (latest?.runtime !== entry.runtime) return current;
-                  const linkedEnvironmentsByThread = new Map(latest.linkedEnvironmentsByThread);
-                  linkedEnvironmentsByThread.delete(input.threadId);
-                  return new Map(current).set(key, { ...latest, linkedEnvironmentsByThread });
-                }),
+                forgetUnloadedProviderThread({
+                  providerSessionId: input.providerSessionId,
+                  threadId: input.threadId,
+                  nativeThreadId: input.providerThread.nativeThreadRef?.nativeId,
+                  runtime: entry.runtime,
+                }).pipe(
+                  Effect.andThen(
+                    Ref.update(sessions, (current) => {
+                      const latest = current.get(key);
+                      if (latest?.runtime !== entry.runtime) return current;
+                      const linkedEnvironmentsByThread = new Map(latest.linkedEnvironmentsByThread);
+                      linkedEnvironmentsByThread.delete(input.threadId);
+                      return new Map(current).set(key, { ...latest, linkedEnvironmentsByThread });
+                    }),
+                  ),
+                ),
               ),
               Effect.catchCause((cause) =>
                 Effect.logWarning("orchestration-v2.driver-session.links-unload-failed", {
@@ -2750,6 +2814,7 @@ export const layerWithOptions = (
                 markProviderThreadLoaded({
                   providerSessionId,
                   threadId: input.threadId,
+                  providerThread,
                   providerThreadKey: providerThreadLoadKey({
                     runtime,
                     providerThread,
@@ -2811,6 +2876,7 @@ export const layerWithOptions = (
                 markProviderThreadLoaded({
                   providerSessionId,
                   threadId,
+                  providerThread,
                   providerThreadKey: providerThreadLoadKey({
                     runtime,
                     providerThread,
@@ -2841,6 +2907,7 @@ export const layerWithOptions = (
                 markProviderThreadLoaded({
                   providerSessionId,
                   threadId: input.targetThreadId,
+                  providerThread,
                   providerThreadKey: providerThreadLoadKey({
                     runtime,
                     providerThread,
@@ -3519,6 +3586,7 @@ export const layerWithOptions = (
               const entry: LiveSessionEntry = {
                 attachedThreadIds: new Set([input.threadId]),
                 loadedProviderThreadKeyByThread: new Map(),
+                loadedProviderThreadsByThread: new Map(),
                 openedWithLinkedEnvironments,
                 linkedEnvironmentsByThread: new Map(),
                 mcpCredentialIdByThread:
@@ -3713,7 +3781,10 @@ export const layerWithOptions = (
           function* (input) {
             const key = sessionKey(input.providerSessionId);
             const currentEntry = (yield* Ref.get(sessions)).get(key);
-            let detachedProviderThreads: ReadonlyArray<OrchestrationV2ProviderThread> = [];
+            const projectionProviderThreads = new Map<
+              ProviderThreadId,
+              OrchestrationV2ProviderThread
+            >();
             if (currentEntry?.supportsMultipleProviderThreads === true) {
               const projection = yield* Effect.option(
                 projectionStore.getThreadRecords(input.threadId, [
@@ -3722,21 +3793,30 @@ export const layerWithOptions = (
                 ]),
               );
               if (Option.isSome(projection)) {
-                const providerThreads = new Map(
-                  projection.value.providerThreads
-                    .filter((thread) => thread.providerSessionId === input.providerSessionId)
-                    .map((thread) => [thread.id, thread] as const),
+                const allProjectionThreads = new Map(
+                  projection.value.providerThreads.map((thread) => [thread.id, thread] as const),
                 );
-                detachedProviderThreads = [...providerThreads.values()];
+                for (const thread of projection.value.providerThreads) {
+                  if (thread.providerSessionId === input.providerSessionId) {
+                    projectionProviderThreads.set(thread.id, thread);
+                  }
+                }
                 const activeTurns = projection.value.providerTurns.filter(
-                  (turn) => turn.status === "running" && providerThreads.has(turn.providerThreadId),
+                  (turn) =>
+                    turn.status === "running" &&
+                    (projectionProviderThreads.has(turn.providerThreadId) ||
+                      hasBusyTurn(currentEntry, turn.providerThreadId)),
                 );
                 yield* Effect.forEach(
                   activeTurns,
-                  (turn) =>
-                    currentEntry.exposedRuntime
+                  (turn) => {
+                    const providerThread =
+                      projectionProviderThreads.get(turn.providerThreadId) ??
+                      allProjectionThreads.get(turn.providerThreadId);
+                    if (providerThread === undefined) return Effect.void;
+                    return currentEntry.exposedRuntime
                       .interruptTurn({
-                        providerThread: providerThreads.get(turn.providerThreadId)!,
+                        providerThread,
                         providerTurnId: turn.id,
                       })
                       .pipe(
@@ -3751,7 +3831,8 @@ export const layerWithOptions = (
                             },
                           ),
                         ),
-                      ),
+                      );
+                  },
                   { concurrency: 1, discard: true },
                 );
               }
@@ -3763,6 +3844,7 @@ export const layerWithOptions = (
                   Option.none<{
                     readonly entry: LiveSessionEntry;
                     readonly idleUnloadFibers: ReadonlyArray<Fiber.Fiber<void, never>>;
+                    readonly loadedProviderThreads: ReadonlyArray<OrchestrationV2ProviderThread>;
                   }>(),
                   current,
                 ] as const;
@@ -3773,6 +3855,11 @@ export const layerWithOptions = (
                 entry.loadedProviderThreadKeyByThread,
               );
               loadedProviderThreadKeyByThread.delete(input.threadId);
+              const loadedProviderThreads = new Map<string, OrchestrationV2ProviderThread>(
+                entry.loadedProviderThreadsByThread.get(input.threadId) ?? [],
+              );
+              const loadedProviderThreadsByThread = new Map(entry.loadedProviderThreadsByThread);
+              loadedProviderThreadsByThread.delete(input.threadId);
               const linkedEnvironmentsByThread = new Map(entry.linkedEnvironmentsByThread);
               linkedEnvironmentsByThread.delete(input.threadId);
               const mcpCredentialIdByThread =
@@ -3788,12 +3875,17 @@ export const layerWithOptions = (
               for (const [providerThreadId, pending] of entry.idleThreadUnloads) {
                 if (pending.threadId !== input.threadId) continue;
                 idleThreadUnloads.delete(providerThreadId);
+                const pendingNativeId = pending.providerThread.nativeThreadRef?.nativeId;
+                if (pendingNativeId != null && !loadedProviderThreads.has(pendingNativeId)) {
+                  loadedProviderThreads.set(pendingNativeId, pending.providerThread);
+                }
                 if (pending.fiber !== null) idleUnloadFibers.push(pending.fiber);
               }
               const updatedEntry = {
                 ...entry,
                 attachedThreadIds,
                 loadedProviderThreadKeyByThread,
+                loadedProviderThreadsByThread,
                 linkedEnvironmentsByThread,
                 mcpCredentialIdByThread,
                 idleThreadUnloads,
@@ -3804,6 +3896,7 @@ export const layerWithOptions = (
                 Option.some({
                   entry: updatedEntry,
                   idleUnloadFibers,
+                  loadedProviderThreads: [...loadedProviderThreads.values()],
                 }),
                 updated,
               ] as const;
@@ -3813,17 +3906,29 @@ export const layerWithOptions = (
                 discard: true,
               });
             }
-            const detached = Option.map(detachResult, (result) => result.entry);
             // Plain detaches preserve credentials held by live shared providers across workspace handoffs.
             if (input.revokeMcpCredential === true) {
               yield* clearMcpSession(input.threadId);
             }
-            if (Option.isNone(detached)) {
+            if (Option.isNone(detachResult)) {
               return;
             }
+            const detached = detachResult.value.entry;
+            const detachedThreadsByNativeId = new Map<string, OrchestrationV2ProviderThread>();
+            for (const providerThread of projectionProviderThreads.values()) {
+              const nativeId = providerThread.nativeThreadRef?.nativeId;
+              if (nativeId != null) detachedThreadsByNativeId.set(nativeId, providerThread);
+            }
+            for (const providerThread of detachResult.value.loadedProviderThreads) {
+              const nativeId = providerThread.nativeThreadRef?.nativeId;
+              if (nativeId != null && !detachedThreadsByNativeId.has(nativeId)) {
+                detachedThreadsByNativeId.set(nativeId, providerThread);
+              }
+            }
+            const detachedProviderThreads = [...detachedThreadsByNativeId.values()];
             if (
-              detached.value.attachedThreadIds.size === 0 &&
-              !detached.value.supportsMultipleProviderThreads
+              detached.attachedThreadIds.size === 0 &&
+              !detached.supportsMultipleProviderThreads
             ) {
               yield* releaseEntry({
                 providerSessionId: input.providerSessionId,
@@ -3833,8 +3938,8 @@ export const layerWithOptions = (
               });
               return;
             }
-            const unloadThread = detached.value.exposedRuntime.unloadThread;
-            if (detached.value.supportsMultipleProviderThreads && unloadThread !== undefined) {
+            const unloadThread = detached.exposedRuntime.unloadThread;
+            if (detached.supportsMultipleProviderThreads && unloadThread !== undefined) {
               // The projection includes native children owned by other app threads;
               // lock each owner so an attached child stays loaded and later attaches wait.
               for (const providerThread of detachedProviderThreads) {
@@ -3848,7 +3953,7 @@ export const layerWithOptions = (
                   Effect.gen(function* () {
                     const entry = (yield* Ref.get(sessions)).get(key);
                     if (
-                      entry?.runtime !== detached.value.runtime ||
+                      entry?.runtime !== detached.runtime ||
                       entry.attachedThreadIds.has(ownerThreadId)
                     ) {
                       return;
