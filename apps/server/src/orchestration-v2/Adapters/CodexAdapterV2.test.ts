@@ -5880,15 +5880,99 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           ],
         }),
       );
-      yield* harness.runtime.unloadThread!({ providerThread: harness.providerThread });
+      const unloading = yield* harness.runtime.unloadThread!({
+        providerThread: harness.providerThread,
+      }).pipe(Effect.forkScoped);
+      yield* Effect.yieldNow;
       const resumed = yield* harness.runtime.resumeThread({
         providerThread: harness.providerThread,
         modelSelection: CODEX_TEST_MODEL_SELECTION,
         runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
       });
+      yield* Fiber.join(unloading);
       assert.equal(resumed.nativeThreadRef?.nativeId, nativeThreadId);
       assert.equal(resumed.status, "idle");
     }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
+  it.effect("waits for thread/closed before finishing unloadThread after thread/unsubscribe", () =>
+    Effect.gen(function* () {
+      const nativeThreadId = "closing-before-handoff";
+      const harness = yield* makeCodexReplayHarness(
+        makeCodexReplayTranscript({
+          scenario: "unload-waits-for-thread-closed",
+          entries: [
+            ...codexReplayPreamble({
+              nativeThreadId,
+              nativeTurnId: "unused-turn",
+              prompt: "unused-prompt",
+            }).slice(0, 5),
+            {
+              type: "expect_outbound",
+              label: "unsubscribe",
+              frame: {
+                id: 3,
+                method: "thread/unsubscribe",
+                params: { threadId: nativeThreadId },
+              },
+            },
+            {
+              type: "emit_inbound",
+              label: "unsubscribe result",
+              frame: { id: 3, result: { status: "unsubscribed" } },
+            },
+            {
+              type: "emit_inbound",
+              label: "delayed thread closed",
+              afterMs: 1_000,
+              frame: { method: "thread/closed", params: { threadId: nativeThreadId } },
+            },
+            {
+              type: "expect_outbound",
+              label: "unsubscribe already unloaded",
+              frame: {
+                id: 4,
+                method: "thread/unsubscribe",
+                params: { threadId: nativeThreadId },
+              },
+            },
+            {
+              type: "emit_inbound",
+              label: "not loaded result",
+              frame: { id: 4, result: { status: "notLoaded" } },
+            },
+          ],
+        }),
+      );
+
+      const unloadFinished = yield* Ref.make(false);
+      const unloading = yield* harness.runtime.unloadThread!({
+        providerThread: harness.providerThread,
+      }).pipe(
+        Effect.tap(() => Ref.set(unloadFinished, true)),
+        Effect.forkScoped,
+      );
+      yield* TestClock.adjust("500 millis");
+      assert.isFalse(yield* Ref.get(unloadFinished));
+
+      yield* TestClock.adjust("500 millis");
+      yield* Fiber.join(unloading);
+      assert.isTrue(yield* Ref.get(unloadFinished));
+
+      // A thread already unloaded returns immediately without waiting for thread/closed.
+      yield* harness.runtime.unloadThread!({ providerThread: harness.providerThread });
+    }).pipe(
+      Effect.scoped,
       Effect.provide(
         Layer.mergeAll(
           IdAllocator.layer,
@@ -13155,6 +13239,11 @@ describe("CodexAdapterV2 post-settle continuation", () => {
                     type: "emit_inbound",
                     label: "thread/unsubscribe",
                     frame: { id: 5, result: { status: "unsubscribed" } },
+                  },
+                  {
+                    type: "emit_inbound",
+                    label: "thread/closed",
+                    frame: { method: "thread/closed", params: { threadId: nativeThreadId } },
                   },
                 ] satisfies Array<CodexReplay.CodexAppServerReplayEntry>)
               : ([

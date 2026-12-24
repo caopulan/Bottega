@@ -2509,6 +2509,16 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
         );
         // A failed open is discarded, so the next turn spawns the updated binary.
         if (adapterOptions.compatibility !== undefined) yield* ensureInitialized;
+        /** Completed by thread/closed after this connection unsubscribes from the native thread. */
+        const threadClosings = new Map<string, Deferred.Deferred<void>>();
+        const completePendingThreadClosings = Effect.suspend(() => {
+          const pending = [...threadClosings.values()];
+          threadClosings.clear();
+          return Effect.forEach(pending, (closing) => Deferred.succeed(closing, undefined), {
+            discard: true,
+          });
+        });
+        yield* Effect.addFinalizer(() => completePendingThreadClosings);
         // Failing the event stream makes the session manager release this app-server.
         // Queue.fail lets readers take items already buffered before they see the failure.
         // Buffered events drain before the session manager drops this runtime; refuse work meanwhile.
@@ -2516,13 +2526,17 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
         const retireAppServer = (cause: unknown) =>
           Effect.suspend(() => {
             retired = true;
-            return Queue.fail(
-              events,
-              new ProviderAdapter.ProviderAdapterEventStreamError({
-                driver: CODEX_PROVIDER,
-                providerSessionId: input.providerSessionId,
-                cause,
-              }),
+            return completePendingThreadClosings.pipe(
+              Effect.andThen(
+                Queue.fail(
+                  events,
+                  new ProviderAdapter.ProviderAdapterEventStreamError({
+                    driver: CODEX_PROVIDER,
+                    providerSessionId: input.providerSessionId,
+                    cause,
+                  }),
+                ),
+              ),
             );
           });
         const rejectIfRetired = Effect.suspend(() =>
@@ -2633,8 +2647,6 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
         const pendingRuntimeRequests = yield* Ref.make(
           new Map<string, PendingCodexRuntimeRequest>(),
         );
-        /** Completed by thread/closed after this connection unsubscribes from the native thread. */
-        const threadClosings = new Map<string, Deferred.Deferred<void>>();
         /** Codex acceptForSession covers only the exact command or patch, not future commands. */
         const sessionApprovals = new Map<
           string,
@@ -9448,11 +9460,40 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               if (unloadInput.archive === true) {
                 yield* client.request("thread/archive", { threadId: nativeThreadId });
               } else {
-                // A resume may already wait on the pending entry; replacing it would strand that wait.
-                if (!threadClosings.has(nativeThreadId)) {
-                  threadClosings.set(nativeThreadId, yield* Deferred.make<void>());
+                // A resume or earlier unsubscribe may already wait on the pending entry;
+                // replacing it would strand that wait.
+                const existingClosing = threadClosings.get(nativeThreadId);
+                const createdClosing = existingClosing === undefined;
+                const closing = existingClosing ?? (yield* Deferred.make<void>());
+                if (createdClosing) {
+                  threadClosings.set(nativeThreadId, closing);
                 }
-                yield* client.request("thread/unsubscribe", { threadId: nativeThreadId });
+                const response = yield* client
+                  .request("thread/unsubscribe", { threadId: nativeThreadId })
+                  .pipe(
+                    Effect.onError(() =>
+                      Effect.sync(() => {
+                        if (createdClosing && threadClosings.get(nativeThreadId) === closing) {
+                          threadClosings.delete(nativeThreadId);
+                        }
+                      }),
+                    ),
+                  );
+                if (response.status === "notLoaded") {
+                  if (threadClosings.get(nativeThreadId) === closing) {
+                    threadClosings.delete(nativeThreadId);
+                  }
+                  yield* Deferred.succeed(closing, undefined);
+                } else if (response.status === "notSubscribed" && createdClosing) {
+                  if (threadClosings.get(nativeThreadId) === closing) {
+                    threadClosings.delete(nativeThreadId);
+                  }
+                  yield* Deferred.succeed(closing, undefined);
+                } else {
+                  // Codex releases the shared thread writer lock asynchronously once the thread
+                  // closes, so waiting for thread/closed avoids a lock conflict in another instance.
+                  yield* Deferred.await(closing).pipe(Effect.timeoutOption("5 seconds"));
+                }
               }
               // No turn/completed arrives for an unloaded thread, so a Stop Codex never
               // confirmed would otherwise keep its turn open for the life of the session.
