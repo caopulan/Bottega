@@ -38,6 +38,7 @@ import { AgentInstructionsSettings } from "./AgentInstructionsSettings";
 const decodeProvider = Schema.decodeUnknownSync(ServerProvider);
 
 it("saves separate provider instructions and restores inheritance without losing shared text", async () => {
+  await page.viewport(1200, 850);
   using _env = installFakeEnvironment([]);
   let settings = DEFAULT_SERVER_SETTINGS;
   const providers = [CODEX_PROVIDER, CLAUDE_PROVIDER].map((p) => decodeProvider(p));
@@ -84,18 +85,19 @@ it("saves separate provider instructions and restores inheritance without losing
 
   await common.fill("Use Chinese.");
   await save();
-  await select("Instruction mode", "Append to shared instructions");
+  await userEvent.click(page.getByRole("button", { name: "Append" }));
   const extra = page.getByRole("textbox", { name: "Provider instructions" });
   await extra.fill("Run the formatter.");
   await save();
 
-  await select("Provider", "Claude");
+  await userEvent.click(page.getByRole("button", { name: "Claude" }));
   await expect.element(extra).not.toBeInTheDocument();
-  await select("Instruction mode", "Disable instructions");
+  await userEvent.click(page.getByRole("button", { name: "Off" }));
   await save();
+  await page.viewport(414, 850);
   await select("Provider", "Codex");
   await expect.element(extra).toHaveValue("Run the formatter.");
-  await select("Instruction mode", "Use shared instructions");
+  await select("Instruction mode", "Inherit");
   await save();
   await expect.element(common).toHaveValue("Use Chinese.");
   expect(settings.providerAgentInstructions).toEqual({ claudeAgent: { mode: "off", text: "" } });
