@@ -348,7 +348,7 @@ describe("buildProjectGroups", () => {
     expect(resolveGroupDefaultProject(archivedTool, all, settings("separate")).id).toBe("old-tool");
   });
 
-  it("keeps a fork apart from its upstream checkout and labels it by its own remote", () => {
+  it("keeps a fork apart from its upstream checkout and labels it by its own repo name without owner prefix", () => {
     const fork = makeProject("fork", "/work/bottega-fork", {
       repositoryIdentity: {
         ...repositoryIdentity,
@@ -369,24 +369,46 @@ describe("buildProjectGroups", () => {
       "github.com/julius/bottega-fork",
     ]);
     expect(groups[1]?.members.map((member) => member.project.id)).toEqual(["fork", "fork-2"]);
-    expect(groups[1]?.label).toBe("julius/bottega-fork");
+    expect(groups[1]?.label).toBe("bottega-fork");
   });
 
-  // regression: #15049 a rename to the repository name snapped back to the display path
-  it("labels a renamed group by its title even when it matches the repository name", () => {
+  it("keeps the plain project title without owner prefix when grouped members share a title", () => {
+    const sharedRepoIdentity = {
+      ...repositoryIdentity,
+      canonicalKey: "github.com/caopulan/chunqiu_home",
+      owner: "caopulan",
+      name: "chunqiu_home",
+      displayName: "caopulan/chunqiu_home",
+    };
     const folderTitles = [
-      makeProject("t3code", "/work/t3code", { title: "t3code" }),
-      makeProject("bottega-2", "/work/bottega-2", { title: "t3code" }),
+      makeProject("chunqiu_home", "/work/chunqiu_home", {
+        title: "chunqiu_home",
+        repositoryIdentity: sharedRepoIdentity,
+      }),
+      makeProject("chunqiu_home-remote", "/remote/chunqiu_home", {
+        environmentId: EnvironmentId.make("remote"),
+        title: "chunqiu_home",
+        repositoryIdentity: sharedRepoIdentity,
+      }),
+    ];
+    const differentFolders = [
+      folderTitles[0]!,
+      makeProject("chunqiu_home-alt", "/remote/my-home", {
+        environmentId: EnvironmentId.make("remote"),
+        title: "my-home",
+        repositoryIdentity: sharedRepoIdentity,
+      }),
     ];
     const renamed = folderTitles.map((project) => ({ ...project, hasCustomTitle: true }));
 
     const label = (projects: ReadonlyArray<EnvironmentProject>) =>
       buildProjectGroups({ projects, settings: settings("repository") })[0]?.label;
-    expect(label(folderTitles)).toBe("Bottega");
-    expect(label(renamed)).toBe("t3code");
+    expect(label(folderTitles)).toBe("chunqiu_home");
+    expect(label(differentFolders)).toBe("chunqiu_home");
+    expect(label(renamed)).toBe("chunqiu_home");
   });
 
-  it("labels a group by its repository when clones disagree on its casing", () => {
+  it("labels a group by its repository name when clones disagree on its casing", () => {
     // A subfolder project, its repository root, and a clone whose remote URL is
     // lowercased: no shared title or display name, but one repository.
     const subfolder = makeProject("design-study", "/work/NewCo/reference/design-study");
@@ -402,7 +424,7 @@ describe("buildProjectGroups", () => {
       preferredEnvironmentId: environmentId,
     });
     expect(groups).toHaveLength(1);
-    expect(groups[0]?.label).toBe("Bottega");
+    expect(groups[0]?.label).toBe("t3code");
 
     // A subfolder group in repository_path mode keeps its own title.
     const localIdentity = { ...repositoryIdentity, rootPath: "/work/t3code" };
