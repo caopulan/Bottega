@@ -50,12 +50,9 @@ import {
 import { textDirection } from "../textDirection";
 import { buildThreadRouteParams } from "../threadRoutes";
 import { formatRelativeElapsed } from "../timestampFormat";
-import {
-  EnvironmentAvatarIcon,
-  SidebarProjectFavicon,
-  useEnvironmentAvatar,
-} from "./EnvironmentAvatar";
+import { EnvironmentAvatarIcon, useEnvironmentAvatar } from "./EnvironmentAvatar";
 import { EnvironmentMachineIcon } from "./EnvironmentMachineIcon";
+import { ProjectFavicon } from "./ProjectFavicon";
 import { resolveThreadStatusPill } from "./Sidebar.logic";
 import { CustomProjectGroupIcon } from "./sidebar/CustomProjectGroupIcon";
 import { SidebarProviderStack } from "./sidebar/SidebarThreadRow";
@@ -291,7 +288,7 @@ function ProjectBoard({
                   idle ? "gap-1.5" : "gap-2",
                 )}
               >
-                <SidebarProjectFavicon project={project} className={idle ? "size-3.5" : "size-4"} />
+                <ProjectFavicon project={project} className={idle ? "size-3.5" : "size-4"} />
                 <span className="min-w-0">
                   <span
                     className={cn(

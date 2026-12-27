@@ -1250,9 +1250,7 @@ describe("sidebar projectless pinned thread row", () => {
     const avatar = '[data-environment-avatar="local"]';
     expect(pinnedCompactRow.element().querySelectorAll(avatar)).toHaveLength(showAvatar ? 1 : 0);
     expect(unpinnedCompactRow.element().querySelectorAll(avatar)).toHaveLength(showAvatar ? 1 : 0);
-    expect(
-      screen.getByTestId("sidebar-project-folder").element().querySelectorAll(avatar),
-    ).toHaveLength(showAvatar ? 1 : 0);
+    expect(screen.getByTestId("sidebar-project-folder").element().querySelector(avatar)).toBeNull();
     expect(screen.getByTestId("sidebar-row-folder").element().querySelector(avatar)).toBeNull();
   });
 });

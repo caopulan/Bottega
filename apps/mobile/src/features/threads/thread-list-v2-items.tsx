@@ -45,11 +45,7 @@ import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Menu } from "../../components/ui/Menu";
 import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSymbol";
-import {
-  EnvironmentAvatarOverlay,
-  ProjectEnvironmentAvatarOverlay,
-  useEnvironmentAvatar,
-} from "../../components/EnvironmentAvatar";
+import { EnvironmentAvatarOverlay, useEnvironmentAvatar } from "../../components/EnvironmentAvatar";
 import { ProjectFavicon } from "../../components/ProjectFavicon";
 import {
   ProviderIcon,
@@ -524,18 +520,14 @@ export const ThreadListV2PendingRow = memo(function ThreadListV2PendingRow(props
       <View className="flex-row items-start gap-2">
         {props.project ? (
           <View className="justify-center" style={{ height: titleLineHeight }}>
-            <ProjectEnvironmentAvatarOverlay
-              environmentIds={props.project.isScratch ? [] : [pendingTask.environmentId]}
-            >
-              <ProjectFavicon
-                environmentId={pendingTask.environmentId}
-                faviconPath={props.project.faviconPath}
-                projectIcon={props.project.projectIcon}
-                size={projectIconSize}
-                projectTitle={props.project.title}
-                workspaceRoot={props.project.workspaceRoot}
-              />
-            </ProjectEnvironmentAvatarOverlay>
+            <ProjectFavicon
+              environmentId={pendingTask.environmentId}
+              faviconPath={props.project.faviconPath}
+              projectIcon={props.project.projectIcon}
+              size={projectIconSize}
+              projectTitle={props.project.title}
+              workspaceRoot={props.project.workspaceRoot}
+            />
           </View>
         ) : null}
         <Text

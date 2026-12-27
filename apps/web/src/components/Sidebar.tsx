@@ -286,7 +286,7 @@ import {
   snoozeWakeLabel,
   type SnoozePreset,
 } from "./Sidebar.snooze";
-import { SidebarProjectFavicon } from "./EnvironmentAvatar";
+import { ProjectFavicon } from "./ProjectFavicon";
 import { useStableCallback } from "../hooks/useStableCallback";
 import {
   markSidebarRouteRevealed,
@@ -1159,10 +1159,10 @@ function useSidebarLookups(excludedEnvironmentIds: ReadonlySet<EnvironmentId>) {
 
 function ProjectScopeRowIcon(props: { isSelected: boolean; children: ReactNode }) {
   return (
-    <span className="group/project-scope-icon relative flex shrink-0">
+    <span className="relative flex shrink-0">
       {props.children}
       {props.isSelected ? (
-        <span className="pointer-events-none absolute -right-1 -bottom-1 z-50 grid size-3 place-items-center rounded-full bg-primary ring-2 ring-popover group-has-[[data-environment-avatar]]/project-scope-icon:-top-1 group-has-[[data-environment-avatar]]/project-scope-icon:bottom-auto">
+        <span className="pointer-events-none absolute -right-1 -bottom-1 z-50 grid size-3 place-items-center rounded-full bg-primary ring-2 ring-popover">
           <CheckIcon className="size-2 text-primary-foreground" strokeWidth={4} aria-hidden />
         </span>
       ) : null}
@@ -3992,25 +3992,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 : "-ml-1 flex rounded-[25%] bg-sidebar ring-2 ring-sidebar"
                             }
                           >
-                            <SidebarProjectFavicon
-                              project={project}
-                              memberEnvironmentIds={project.memberProjects.map(
-                                (member) => member.environmentId,
-                              )}
-                              className="size-3.5"
-                            />
+                            <ProjectFavicon project={project} className="size-3.5" />
                           </span>
                         ))}
                       </span>
                     ) : scopedProjectGroups[0] ? (
                       <span className="flex shrink-0">
-                        <SidebarProjectFavicon
-                          project={scopedProjectGroups[0]}
-                          memberEnvironmentIds={scopedProjectGroups[0].memberProjects.map(
-                            (member) => member.environmentId,
-                          )}
-                          className="size-4"
-                        />
+                        <ProjectFavicon project={scopedProjectGroups[0]} className="size-4" />
                       </span>
                     ) : (
                       <ListFilterIcon className="size-4" />
@@ -4111,13 +4099,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           >
                             <ProjectScopeRowIcon isSelected={isSelected}>
                               {project ? (
-                                <SidebarProjectFavicon
-                                  project={project}
-                                  memberEnvironmentIds={project.memberProjects.map(
-                                    (member) => member.environmentId,
-                                  )}
-                                  className="size-4 shrink-0"
-                                />
+                                <ProjectFavicon project={project} className="size-4 shrink-0" />
                               ) : (
                                 <FolderIcon className="size-4 shrink-0" />
                               )}
@@ -4218,15 +4200,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 projects={projectFolders.map(({ group }) => ({
                   rowId: sidebarFolderRowId(group.projectKey),
                   displayName: group.displayName,
-                  icon: (
-                    <SidebarProjectFavicon
-                      project={group}
-                      memberEnvironmentIds={group.memberProjects.map(
-                        (member) => member.environmentId,
-                      )}
-                      className="size-4"
-                    />
-                  ),
+                  icon: <ProjectFavicon project={group} className="size-4" />,
                 }))}
               />
             )}

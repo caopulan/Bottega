@@ -6,26 +6,22 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import { readBrowserClientSettings } from "../../clientPersistenceStorage";
 import { __setClientSettingsForTests, getClientSettings } from "../../hooks/useSettings";
-import { SidebarProjectFavicon } from "../EnvironmentAvatar";
+import { EnvironmentAvatarOverlay, useEnvironmentAvatar } from "../EnvironmentAvatar";
 import { EnvironmentAvatarPickerDialog } from "./EnvironmentAvatarPickerDialog";
 
 const environmentId = EnvironmentId.make("remote");
 
 function AvatarSettings() {
   const [open, setOpen] = useState(true);
+  const avatar = useEnvironmentAvatar(environmentId);
   return (
     <>
-      <SidebarProjectFavicon
-        project={{
-          environmentId: EnvironmentId.make("local"),
-          workspaceRoot: "/project",
-          title: "Project",
-          faviconPath: null,
-          projectIcon: { kind: "monogram", text: "P", color: "blue" },
-        }}
-        memberEnvironmentIds={[EnvironmentId.make("local"), environmentId, environmentId]}
+      <EnvironmentAvatarOverlay
+        avatars={avatar ? [{ environmentId, avatar }] : []}
         className="size-4"
-      />
+      >
+        <span>Agent</span>
+      </EnvironmentAvatarOverlay>
       <button type="button" onClick={() => setOpen(true)}>
         Configure
       </button>

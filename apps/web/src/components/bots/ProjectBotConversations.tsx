@@ -38,7 +38,7 @@ import { textDirection } from "~/textDirection";
 import { readLocalApi } from "~/localApi";
 import { contextMenuSourceOf } from "~/contextMenuSource";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { SidebarProjectFavicon } from "../EnvironmentAvatar";
+import { ProjectFavicon } from "../ProjectFavicon";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { SidebarSubsessionRow } from "../sidebar/SidebarSubsessionRow";
 import {
@@ -381,9 +381,7 @@ export function ProjectBotConversationRow({
   const folder = variant === "folder" || variant === "folder-multiline";
   const multiline = variant === "folder-multiline";
   const card = variant === "card";
-  const projectIcon = project && (
-    <SidebarProjectFavicon project={project} className="size-4 shrink-0" />
-  );
+  const projectIcon = project && <ProjectFavicon project={project} className="size-4 shrink-0" />;
   return (
     <li
       className={cn(

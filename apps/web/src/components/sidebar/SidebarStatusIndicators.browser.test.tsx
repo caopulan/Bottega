@@ -197,9 +197,7 @@ describe("SidebarStatusIndicators", () => {
     await expect.element(localRow).toHaveClass("bg-sidebar-row-active");
     await expect.element(remoteRow).not.toHaveClass("bg-sidebar-row-active");
     expect(localRow.element().querySelector("[data-environment-avatar]")).toBeNull();
-    expect(
-      remoteRow.element().querySelector(`[data-environment-avatar="${remoteEnvId}"]`),
-    ).not.toBeNull();
+    expect(remoteRow.element().querySelector("[data-environment-avatar]")).toBeNull();
     await userEvent.click(remoteRow);
 
     expect(onLocateThread).toHaveBeenCalledTimes(1);

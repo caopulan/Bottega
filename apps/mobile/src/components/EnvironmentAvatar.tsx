@@ -1,6 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
-  configuredEnvironmentAvatars,
   mergeEnvironmentAvatars,
   type EnvironmentAvatar,
   type EnvironmentAvatars,
@@ -80,17 +79,5 @@ export function EnvironmentAvatarOverlay(props: {
         ))}
       </View>
     </View>
-  );
-}
-
-export function ProjectEnvironmentAvatarOverlay(props: {
-  readonly environmentIds: readonly EnvironmentId[];
-  readonly children: ReactNode;
-}) {
-  const avatars = useAtomValue(environmentAvatarsAtom);
-  return (
-    <EnvironmentAvatarOverlay avatars={configuredEnvironmentAvatars(avatars, props.environmentIds)}>
-      {props.children}
-    </EnvironmentAvatarOverlay>
   );
 }

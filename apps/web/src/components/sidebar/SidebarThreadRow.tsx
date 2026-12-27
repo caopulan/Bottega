@@ -110,11 +110,7 @@ import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { EnvironmentMachineBadge } from "../EnvironmentMachineBadge";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
-import {
-  EnvironmentAvatarOverlay,
-  SidebarProjectFavicon,
-  useEnvironmentAvatar,
-} from "../EnvironmentAvatar";
+import { EnvironmentAvatarOverlay, useEnvironmentAvatar } from "../EnvironmentAvatar";
 import {
   animateSidebarLayoutChanges,
   hasUnseenCompletion,
@@ -1587,7 +1583,6 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       }
     />
   );
-  const projectAvatarIds = props.isProjectless || props.project?.isScratch ? [] : undefined;
   const subagentPlacement =
     variant === "folder-multiline" ? "folder" : variant === "compact" ? "slim" : variant;
   const subagentToggle = props.subagents ? (
@@ -1703,11 +1698,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                   )}
                 >
                   {props.project ? (
-                    <SidebarProjectFavicon
-                      project={props.project}
-                      memberEnvironmentIds={projectAvatarIds}
-                      className="size-4"
-                    />
+                    <ProjectFavicon project={props.project} className="size-4" />
                   ) : null}
                 </span>
               )}
@@ -1949,11 +1940,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
             <div className="flex h-5 min-w-0 items-center gap-1.5">
               {draftIndicator}
               {props.project ? (
-                <SidebarProjectFavicon
-                  project={props.project}
-                  memberEnvironmentIds={projectAvatarIds}
-                  className="size-4 shrink-0"
-                />
+                <ProjectFavicon project={props.project} className="size-4 shrink-0" />
               ) : null}
               {/* Left of the status slot, the pin would slide when hover swaps the
                 label for the wider row controls. */}
@@ -2285,9 +2272,8 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
           }
         >
           {props.project ? (
-            <SidebarProjectFavicon
+            <ProjectFavicon
               project={props.project}
-              memberEnvironmentIds={props.isProjectless || props.project.isScratch ? [] : undefined}
               className={cn(
                 "size-4 shrink-0 transition-opacity",
                 props.isSettled &&

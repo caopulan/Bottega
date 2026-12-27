@@ -26,7 +26,7 @@ import { useDelegatedUnderParent, useProjects, useQuietThreadShells } from "../.
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { textDirection } from "../../textDirection";
 import { useUiStateStore } from "../../uiStateStore";
-import { SidebarProjectFavicon } from "../EnvironmentAvatar";
+import { ProjectFavicon } from "../ProjectFavicon";
 import { useSnoozeWakeClock } from "../Sidebar.logic";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { SidebarMenuItem, useSidebar } from "../ui/sidebar";
@@ -191,7 +191,7 @@ function SidebarStatusSessionRow({
     >
       <span className="flex size-5 shrink-0 items-center justify-center rounded-sm bg-muted/45">
         {item.project ? (
-          <SidebarProjectFavicon project={item.project} className="size-4" />
+          <ProjectFavicon project={item.project} className="size-4" />
         ) : (
           <FolderIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
         )}

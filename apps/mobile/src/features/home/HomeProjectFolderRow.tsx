@@ -4,7 +4,6 @@ import { Pressable, View } from "react-native";
 
 import { SessionHistoryActions } from "./SessionHistoryActions";
 import { ProjectFavicon } from "../../components/ProjectFavicon";
-import { ProjectEnvironmentAvatarOverlay } from "../../components/EnvironmentAvatar";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Menu } from "../../components/ui/Menu";
@@ -33,19 +32,15 @@ const STATUS_LABEL = {
 export function HomeProjectFolderIcon({ item }: { readonly item: HomeProjectFolderListItem }) {
   const { project } = item;
   return (
-    <ProjectEnvironmentAvatarOverlay
-      environmentIds={project.projectRefs.map((ref) => ref.environmentId)}
-    >
-      <ProjectFavicon
-        environmentId={project.representative.environmentId}
-        faviconPath={project.representative.faviconPath}
-        open={!item.collapsed}
-        projectIcon={project.representative.projectIcon}
-        projectTitle={project.title}
-        size={16}
-        workspaceRoot={project.representative.workspaceRoot}
-      />
-    </ProjectEnvironmentAvatarOverlay>
+    <ProjectFavicon
+      environmentId={project.representative.environmentId}
+      faviconPath={project.representative.faviconPath}
+      open={!item.collapsed}
+      projectIcon={project.representative.projectIcon}
+      projectTitle={project.title}
+      size={16}
+      workspaceRoot={project.representative.workspaceRoot}
+    />
   );
 }
 
