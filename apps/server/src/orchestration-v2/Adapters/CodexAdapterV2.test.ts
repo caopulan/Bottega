@@ -301,6 +301,26 @@ describe("CodexAdapterV2 runtime policy", () => {
     }),
   );
 
+  it.effect("keeps long user instructions intact without MCP or changes to the user message", () =>
+    Effect.gen(function* () {
+      const agentInstructions = "你好🌐！".repeat(1100);
+      const params = yield* CodexAdapterV2.buildCodexTurnStartParams({
+        nativeThreadId: "native-user-instructions",
+        codexInput: [{ type: "text", text: "hello" }],
+        runtimePolicy: { runtimeMode: "full-access", interactionMode: "default", cwd: null },
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+        hasT3Mcp: false,
+        agentInstructions,
+      });
+      const parts = Object.entries(params.additionalContext ?? {})
+        .sort()
+        .map(([, part]) => part.value);
+      assert.equal(parts.join(""), agentInstructions);
+      for (const part of parts) assert.isAtMost(Buffer.byteLength(part), 4000);
+      assert.deepEqual(params.input, [{ type: "text", text: "hello" }]);
+    }),
+  );
+
   it.effect("sends MCP app model context as untrusted Codex context", () =>
     Effect.gen(function* () {
       const policy = { runtimeMode: "full-access", interactionMode: "default", cwd: null } as const;

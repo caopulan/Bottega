@@ -430,6 +430,7 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
     const options = ClaudeAdapterV2.makeClaudeQueryOptions({
       modelSelection: CLAUDE_TEST_MODEL_SELECTION,
       nativeThreadId: "native-add-dir",
+      agentInstructions: "Use Chinese.",
       resume: false,
       cwd: "/workspace",
       workspace: {
@@ -451,6 +452,7 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
       "../lib",
       "/shared",
     ]);
+    assert.include((options.systemPrompt as { readonly append?: string }).append, "Use Chinese.");
     assert.isUndefined(options.extraArgs?.["add-dir"]);
     assert.include(
       (options.systemPrompt as { readonly append?: string }).append,
@@ -796,6 +798,15 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
       ClaudeAdapterV2.claudeMcpQueryOverrides({ mcpSession, readOnlySandbox: false }),
     );
 
+    assert.notEqual(
+      initialKey,
+      ClaudeAdapterV2.claudeEffectiveQueryPolicyKey(
+        queryPolicy,
+        ClaudeAdapterV2.claudeMcpQueryOverrides({ mcpSession, readOnlySandbox: false }),
+        undefined,
+        "New instructions",
+      ),
+    );
     const rotatedKey = ClaudeAdapterV2.claudeEffectiveQueryPolicyKey(
       queryPolicy,
       ClaudeAdapterV2.claudeMcpQueryOverrides({

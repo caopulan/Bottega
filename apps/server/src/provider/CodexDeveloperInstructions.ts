@@ -11,6 +11,31 @@ import {
 /** Codex silently truncates additionalContext values over 1,000 tokens, counted as UTF-8 bytes / 4. */
 export const CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES = 4_000;
 
+export function codexUserInstructions(text: string | undefined) {
+  if (!text) return undefined;
+  const chunks: string[] = [];
+  let start = 0;
+  let bytes = 0;
+  let offset = 0;
+  for (const char of text) {
+    const size = Buffer.byteLength(char);
+    if (bytes + size > CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES) {
+      chunks.push(text.slice(start, offset));
+      start = offset;
+      bytes = 0;
+    }
+    bytes += size;
+    offset += char.length;
+  }
+  chunks.push(text.slice(start));
+  return Object.fromEntries(
+    chunks.map((value, i) => [
+      "bottega_user_instructions_" + String(i + 1).padStart(2, "0"),
+      { kind: "application" as const, value },
+    ]),
+  );
+}
+
 export interface T3CodeToolAvailability {
   readonly browser: boolean;
   readonly device: boolean;

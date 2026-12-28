@@ -24,6 +24,7 @@ import {
 } from "../threads/thread-settings-options";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
+import { AgentInstructionsSettings } from "./components/AgentInstructionsSettings";
 import { BranchNamingSettings } from "./components/BranchNamingSettings";
 import { DatabaseStorageNotice } from "./components/DatabaseStorageNotice";
 import { ListChoiceRow as SettingsChoiceRow } from "../../components/ui/ListChoiceRow";
@@ -57,6 +58,7 @@ const PAGE_TITLES: Record<SettingsPage, string> = {
 
 const PAGE_PROJECT_KEYS: Record<SettingsPage, readonly ProjectScopedServerSettingKey[]> = {
   threads: [
+    "agentInstructions",
     "defaultThreadEnvMode",
     "defaultRuntimeMode",
     "autoApproveConsent",
@@ -325,6 +327,19 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
             ) : null}
             {props.page === "threads" ? (
               <>
+                <AgentInstructionsSettings
+                  key={targetsKey}
+                  common={uniform("agentInstructions")}
+                  environmentId={
+                    !projectSelected && targets.length === 1
+                      ? reference.environment.environmentId
+                      : null
+                  }
+                  rules={reference.settings.providerAgentInstructions}
+                  commonDisabled={disabledFor("agentInstructions")}
+                  providerDisabled={disabledFor("providerAgentInstructions")}
+                  onChange={write}
+                />
                 <SettingsSection
                   title={gt("Default workspace")}
                   footer={managed("defaultThreadEnvMode")}

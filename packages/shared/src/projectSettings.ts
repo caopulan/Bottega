@@ -9,6 +9,7 @@ import {
   PROJECT_SCOPED_SERVER_SETTING_KEYS,
   type ProjectFileBackedSettingKey,
   type ProjectId,
+  type ProviderInstanceId,
   type ProjectScopedServerSettingKey,
   type ProjectSettingsOverrides,
   resolveProjectProviderInstanceEnabled,
@@ -95,6 +96,22 @@ function applyProjectFile(
   return effective === null || sources === null
     ? resolved
     : { ...resolved, settings: effective as ServerSettings, sources };
+}
+
+export function resolveAgentInstructions(
+  settings: ServerSettings,
+  projectId: ProjectId,
+  instanceId: ProviderInstanceId,
+) {
+  const common =
+    settings.projectSettingsOverrides[projectId]?.agentInstructions ?? settings.agentInstructions;
+  const rule = Object.hasOwn(settings.providerAgentInstructions, instanceId)
+    ? settings.providerAgentInstructions[instanceId]
+    : undefined;
+  if (!rule) return common;
+  if (rule.mode === "off") return "";
+  if (rule.mode === "replace") return rule.text;
+  return [common, rule.text].filter(Boolean).join("\n\n");
 }
 
 export function resolveProjectFileBackedSetting<K extends ProjectFileBackedSettingKey>(

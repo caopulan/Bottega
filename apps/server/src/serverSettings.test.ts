@@ -342,7 +342,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     }).pipe(Effect.provide(layerServerSettings())),
   );
 
-  it.effect("drops a removed custom instance's per-project overrides only", () =>
+  it.effect("drops only a removed custom instance's project overrides and instructions", () =>
     Effect.sync(() => {
       const gone = ProviderInstanceId.make("codex_work");
       const kept = ProviderInstanceId.make("codex_home");
@@ -350,6 +350,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       const next = ServerSettingsModule.applyProviderInstanceMutation(
         {
           ...DEFAULT_SERVER_SETTINGS,
+          providerAgentInstructions: {
+            [gone]: { mode: "append", text: "Work" },
+            [kept]: { mode: "replace", text: "Home" },
+          },
           providerInstances: { [gone]: { driver: ProviderDriverKind.make("codex") } },
           projectSettingsOverrides: {
             [project]: {
@@ -359,6 +363,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         },
         { operation: "remove", instanceId: gone },
       );
+      assert.deepEqual(next.providerAgentInstructions, {
+        [kept]: { mode: "replace", text: "Home" },
+      });
       assert.deepEqual(next.projectSettingsOverrides[project]?.providerInstances, {
         [kept]: { enabled: false },
       });
@@ -545,6 +552,27 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           ],
         ),
       );
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect("saves shared instructions and clears a provider rule on disk", () =>
+    Effect.gen(function* () {
+      const { settingsPath } = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const id = ProviderInstanceId.make("codex");
+      const read = fs.readFileString(settingsPath).pipe(Effect.flatMap(decodeServerSettingsJson));
+      yield* service.updateSettings({
+        agentInstructions: "  中文\nWrite tests  ",
+        providerAgentInstructions: { [id]: { mode: "append", text: "Run tests" } },
+      });
+      const saved = yield* read;
+      assert.equal(saved.agentInstructions, "中文\nWrite tests");
+      assert.deepEqual(saved.providerAgentInstructions[id], { mode: "append", text: "Run tests" });
+      yield* service.updateSettings({ providerAgentInstructions: { [id]: null } });
+      const cleared = yield* read;
+      assert.equal(cleared.agentInstructions, saved.agentInstructions);
+      assert.deepEqual(cleared.providerAgentInstructions, {});
     }).pipe(Effect.provide(layerServerSettings())),
   );
 

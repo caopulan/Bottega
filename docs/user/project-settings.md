@@ -224,6 +224,21 @@ Submodules still follow **Submodules** above, also under excluded paths; set it 
 them empty. The first sparse worktree turns on Git's `extensions.worktreeConfig` for the repository.
 This needs Git 2.35 or newer.
 
+## Agent instructions
+
+In **Settings → Threads**, enter **Shared instructions** and choose **Save**. Select a project
+to replace the environment’s instructions for that project. Reset the project override to
+inherit the environment’s instructions again.
+
+Select one environment and all projects to edit **Provider instructions**. Choose a provider
+instance, then choose whether to use the shared instructions, append to them, replace them,
+or disable both for that instance. Save before switching providers. Choosing **Use shared
+instructions** removes the saved provider rule. Disabling it keeps the text for later.
+
+Changes apply from the next turn, including new turns in scheduled tasks. Existing conversations
+may still contain earlier instructions. Start a new thread for a clean history. Keep secrets out
+of these settings because Bottega sends the instructions to the selected provider.
+
 ## Worktree location
 
 New worktrees go in the `worktrees` folder of the Bottega home directory. To put them somewhere else,

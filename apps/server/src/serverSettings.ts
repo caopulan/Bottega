@@ -237,7 +237,9 @@ export function applyProviderInstanceMutation(
     const { [mutation.instanceId]: _removed, ...others } = entry.providerInstances;
     projectSettingsOverrides[ProjectId.make(projectId)] = { ...entry, providerInstances: others };
   }
-  return { ...settings, providerInstances, projectSettingsOverrides };
+  const providerAgentInstructions = { ...settings.providerAgentInstructions };
+  delete providerAgentInstructions[mutation.instanceId];
+  return { ...settings, providerInstances, projectSettingsOverrides, providerAgentInstructions };
 }
 
 /** `settings` with one server in a project's overrides set, or removed with `null`; the rest is kept. */
