@@ -1,4 +1,8 @@
-import { liveOpenClawActivity, queuedOpenClawUserMessage } from "./transcript.ts";
+import {
+  liveOpenClawActivity,
+  projectOpenClawTranscript,
+  queuedOpenClawUserMessage,
+} from "./transcript.ts";
 import { expect, it } from "@effect/vitest";
 import { readRecordedHistory } from "./conversations.ts";
 
@@ -455,7 +459,7 @@ it("bounds rich recorded messages as well as their plain text fallback", () => {
   ).toBeLessThanOrEqual(16_384);
 });
 
-it("marks only a confirmed, detail-free automation no-change receipt for compact history", () => {
+it("filters confirmed automation no-change receipts out of chat but keeps the run log", () => {
   const args = { action: "record_result", outcome: "no_change" };
   const call = { type: "toolCall", id: "one", name: "automations", arguments: args };
   const result = {
@@ -482,16 +486,34 @@ it("marks only a confirmed, detail-free automation no-change receipt for compact
     phase: "end",
     status: "completed",
   };
-  const project = (message: unknown, activity: unknown = item) =>
-    readRecordedHistory({
-      messages: [message],
-      activity: [{ messageId: "record", items: [activity] }],
-    }).messages;
-  expect(project(receipt)).toMatchObject([
-    { role: "tool", presentation: { status: "completed", noChangeReceipt: true } },
+  const activity = [{ messageId: "record", items: [item] }];
+  const page = { messages: [receipt], activity };
+  expect(projectOpenClawTranscript(page)).toEqual([]);
+  expect(readRecordedHistory(page).messages).toMatchObject([
+    { role: "tool", presentation: { title: "Automations", status: "completed" } },
   ]);
+  const reply = { role: "assistant", runId: "run", content: "Reminder" };
+  const other = {
+    ...receipt,
+    __openclaw: { id: "other", runId: "other-run" },
+    content: [{ ...call, arguments: { action: "list" } }, result],
+  };
+  expect(
+    projectOpenClawTranscript({
+      messages: [receipt, reply, other],
+      activity: [...activity, { messageId: "other", items: [item] }],
+    }),
+  ).toMatchObject([
+    { role: "assistant", text: "Reminder" },
+    { role: "tool", sourceMessageId: "other", presentation: { title: "Automations" } },
+  ]);
+  const project = (message: unknown, entry: unknown = item) =>
+    projectOpenClawTranscript({
+      messages: [message],
+      activity: [{ messageId: "record", items: [entry] }],
+    });
   for (const rows of [
-    readRecordedHistory({ messages: [receipt] }).messages,
+    projectOpenClawTranscript({ messages: [receipt] }),
     project({ ...receipt, role: "assistant" }),
     project({ ...receipt, customType: "other" }),
     project({ ...receipt, excludeFromContext: false }),
@@ -517,13 +539,13 @@ it("marks only a confirmed, detail-free automation no-change receipt for compact
       { content: [...result.content, { type: "text", text: "Review" }] },
     ].map((patch) => project({ ...receipt, content: [call, { ...result, ...patch }] })),
     project(receipt, { ...item, error: "Retry later" }),
+    project(receipt, { ...item, unpairedCall: true }),
     project(receipt, { ...item, summary: "Review" }),
     ...["failed", "blocked", "running", "skipped", undefined].map((status) =>
       project(receipt, { ...item, status }),
     ),
   ]) {
-    expect(rows.length).toBeGreaterThan(0);
-    for (const row of rows) expect(row).not.toHaveProperty("presentation.noChangeReceipt");
+    expect(rows.some((row) => row.role === "tool")).toBe(true);
   }
 });
 

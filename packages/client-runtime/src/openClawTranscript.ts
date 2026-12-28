@@ -471,7 +471,6 @@ function messageView(
   message: BotTimelineMessage,
   visibility: ToolCallVisibility,
   resolve: MFunctionType,
-  mode?: BotTranscriptMode,
 ) {
   const { presentation, text, role } = message;
   const event = messageEvent(message, resolve);
@@ -482,7 +481,6 @@ function messageView(
     if (
       visibility === "hideAll" ||
       visibility === "zen" ||
-      (mode === "compact" && role === "tool" && tool?.noChangeReceipt && status === "completed") ||
       (visibility === "hideSuccessful" && status === "completed")
     )
       return null;
@@ -566,12 +564,9 @@ export function openClawHistoryRows(
   messages: readonly BotTimelineMessage[],
   visibility: ToolCallVisibility,
   resolve: MFunctionType,
-  mode?: BotTranscriptMode,
 ) {
-  const toolVisibility = mode ? "showAll" : visibility;
   const rows = messages.flatMap((message) => {
-    const view = messageView(message, toolVisibility, resolve, mode);
-    if (mode === "hidden" && view?.kind === "work") return [];
+    const view = messageView(message, visibility, resolve);
     return view ? [{ message, view, showMeta: true, showAuthor: true }] : [];
   });
   const replies = new Set<string>();
@@ -592,7 +587,7 @@ export function openClawHistoryRows(
       replies.add(run);
     }
   }
-  const visible = toolVisibility === "zen" ? rows.filter((row) => row.showMeta) : rows;
+  const visible = visibility === "zen" ? rows.filter((row) => row.showMeta) : rows;
   let previousActor: string | null = null;
   for (const row of visible) {
     if (row.view.kind === "message" && !row.view.user) {
@@ -845,8 +840,9 @@ export function openClawTimelineBlocks(
     }
     work = [];
   };
-  for (const row of openClawHistoryRows(messages, visibility, resolve, mode)) {
+  for (const row of openClawHistoryRows(messages, mode ? "showAll" : visibility, resolve)) {
     if (row.view.kind === "work") {
+      if (mode === "hidden") continue;
       if (
         work.length &&
         (work[0]!.message.runId !== row.message.runId ||
@@ -996,7 +992,7 @@ export function openClawConversationTurns(
     return (current.runId ?? "") === (candidate.runId ?? "");
   };
 
-  for (const row of openClawHistoryRows(messages, visibility, resolve, mode)) {
+  for (const row of openClawHistoryRows(messages, mode ? "showAll" : visibility, resolve)) {
     const { message, view } = row;
     if (view.kind === "divider") {
       flush();
@@ -1016,6 +1012,8 @@ export function openClawConversationTurns(
       items.push({ kind: "user", message, view });
       continue;
     }
+    if (view.kind === "work" && mode === "hidden") continue;
+
     if (active && !canJoinTurn(active, message)) {
       flush();
     }

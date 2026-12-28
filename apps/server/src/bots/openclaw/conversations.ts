@@ -452,7 +452,10 @@ function presentPrompt(field: QuestionField): (typeof OpenClawQuestion.Type.prom
 const RecordedHistory = Schema.Struct({ ...GatewayTranscript.fields, nextCursor: text });
 export function readRecordedHistory(value: unknown) {
   const page = read(RecordedHistory, value);
-  return { messages: projectOpenClawTranscript(page, 16_384), nextCursor: page.nextCursor ?? null };
+  return {
+    messages: projectOpenClawTranscript(page, 16_384, "automationRun"),
+    nextCursor: page.nextCursor ?? null,
+  };
 }
 type HistoryPageCursor =
   | { readonly kind: "latest" }

@@ -1020,13 +1020,15 @@ const decodeNoChangeReceipt = Schema.decodeUnknownOption(
 function isNoChangeReceipt(
   message: typeof Message.Type,
   blocks: readonly (typeof Block.Type)[],
-  items: readonly ActivityItem[] | undefined,
+  items: readonly ActivityItem[],
 ) {
   if (
     message.role !== "custom" ||
     message.customType !== "openclaw.nested-tool.v1" ||
     message.excludeFromContext !== true ||
     !(message.__openclaw?.runId || message.runId) ||
+    message.__openclaw?.truncated ||
+    message.__openclaw?.media?.length ||
     message.errorMessage ||
     message.openclawRunError ||
     message.isError ||
@@ -1037,10 +1039,11 @@ function isNoChangeReceipt(
     message.content.length !== 2
   )
     return false;
-  const item = items?.[0];
+  const [item] = items;
   if (
-    items?.length !== 1 ||
+    items.length !== 1 ||
     !item?.toolCallId ||
+    item.unpairedCall ||
     item.name !== "automations" ||
     item.phase !== "end" ||
     item.status !== "completed" ||
@@ -1056,6 +1059,8 @@ function isNoChangeReceipt(
     call?.type === "toolCall" &&
     call.name === "automations" &&
     call.id === item.toolCallId &&
+    !call.isError &&
+    !call.is_error &&
     result?.type === "toolResult" &&
     result.toolName === "automations" &&
     result.toolCallId === call.id &&
@@ -1079,7 +1084,6 @@ type ToolFragment = {
   rawDetails: string[];
   presentation: Tool;
   result: boolean;
-  noChange: boolean;
 };
 
 function mergeToolResults(
@@ -1121,7 +1125,6 @@ function mergeToolResults(
         ...call.presentation,
         ...result.presentation,
         title: result.presentation.title || call.presentation.title,
-        ...(call.noChange && result.noChange && !mergedTruncated && { noChangeReceipt: true }),
       },
     };
     merged.add(result.index);
@@ -1164,6 +1167,7 @@ function activityGroups(
 export function projectOpenClawTranscript(
   page: typeof GatewayTranscript.Type,
   limit = 32_000,
+  view: "chat" | "automationRun" = "chat",
 ): OpenClawChatMessage[] {
   const messages = page.messages.flatMap((raw) => {
     const message = Option.getOrUndefined(decodeMessage(raw));
@@ -1304,6 +1308,15 @@ export function projectOpenClawTranscript(
       );
       continue;
     }
+    const group = sourceId ? groups.get(sourceId) : undefined;
+    const blocks = visibleBlocks(m.content);
+    if (
+      view === "chat" &&
+      sibling === 0 &&
+      group?.last === m &&
+      isNoChangeReceipt(m, blocks, group.items)
+    )
+      continue;
     if (yieldedTurn.current && !resultEnvelope && role !== "tool") {
       const resumeDetail =
         origin?.event === "subagent"
@@ -1332,7 +1345,7 @@ export function projectOpenClawTranscript(
       continue;
     }
     if (m.isReasoning) {
-      const thinkingText = visibleBlocks(m.content)
+      const thinkingText = blocks
         .map((b) => (b.type === "thinking" ? b.thinking : isText(b.type) ? b.text : undefined))
         .filter((v): v is string => Boolean(v?.trim()))
         .join("\n");
@@ -1342,9 +1355,6 @@ export function projectOpenClawTranscript(
       }
       continue;
     }
-    const group = sourceId ? groups.get(sourceId) : undefined;
-    const blocks = visibleBlocks(m.content);
-    const noChange = isNoChangeReceipt(m, blocks, group?.items);
     const toolWidgets: Media[] = [];
     const addTool = (
       source: ToolSource,
@@ -1404,7 +1414,7 @@ export function projectOpenClawTranscript(
       if (pair && !item?.unpairedCall) {
         const key = JSON.stringify([turn, runId || "", pair]);
         const fragments = pairs.get(key) ?? [];
-        fragments.push({ index: rows.length, details, rawDetails, presentation, result, noChange });
+        fragments.push({ index: rows.length, details, rawDetails, presentation, result });
         pairs.set(key, fragments);
       }
       add("tool", clip([...new Set(details)].join("\n"), toolLimit), presentation, toolTruncated);
