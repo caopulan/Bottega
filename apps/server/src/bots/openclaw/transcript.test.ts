@@ -1,4 +1,8 @@
-import { liveOpenClawActivity, queuedOpenClawUserMessage } from "./transcript.ts";
+import {
+  liveOpenClawActivity,
+  projectOpenClawTranscript,
+  queuedOpenClawUserMessage,
+} from "./transcript.ts";
 import { expect, it } from "@effect/vitest";
 import { readRecordedHistory } from "./conversations.ts";
 
@@ -453,6 +457,96 @@ it("bounds rich recorded messages as well as their plain text fallback", () => {
   expect(
     row.presentation.parts.reduce((n, p) => n + (p.type === "text" ? p.text.length : 0), 0),
   ).toBeLessThanOrEqual(16_384);
+});
+
+it("filters confirmed automation no-change receipts out of chat but keeps the run log", () => {
+  const args = { action: "record_result", outcome: "no_change" };
+  const call = { type: "toolCall", id: "one", name: "automations", arguments: args };
+  const result = {
+    type: "toolResult",
+    toolCallId: "one",
+    toolName: "automations",
+    isError: false,
+    details: { ok: true },
+    content: [{ type: "text", text: '{"ok":true,"outcome":"no_change"}' }],
+  };
+  const receipt = {
+    role: "custom",
+    customType: "openclaw.nested-tool.v1",
+    display: true,
+    excludeFromContext: true,
+    content: [call, result],
+    __openclaw: { id: "record", runId: "run" },
+  };
+  const item = {
+    itemId: "tool:one",
+    toolCallId: "one",
+    name: "automations",
+    title: "Automations",
+    phase: "end",
+    status: "completed",
+  };
+  const activity = [{ messageId: "record", items: [item] }];
+  const page = { messages: [receipt], activity };
+  expect(projectOpenClawTranscript(page)).toEqual([]);
+  expect(readRecordedHistory(page).messages).toMatchObject([
+    { role: "tool", presentation: { title: "Automations", status: "completed" } },
+  ]);
+  const reply = { role: "assistant", runId: "run", content: "Reminder" };
+  const other = {
+    ...receipt,
+    __openclaw: { id: "other", runId: "other-run" },
+    content: [{ ...call, arguments: { action: "list" } }, result],
+  };
+  expect(
+    projectOpenClawTranscript({
+      messages: [receipt, reply, other],
+      activity: [...activity, { messageId: "other", items: [item] }],
+    }),
+  ).toMatchObject([
+    { role: "assistant", text: "Reminder" },
+    { role: "tool", sourceMessageId: "other", presentation: { title: "Automations" } },
+  ]);
+  const project = (message: unknown, entry: unknown = item) =>
+    projectOpenClawTranscript({
+      messages: [message],
+      activity: [{ messageId: "record", items: [entry] }],
+    });
+  for (const rows of [
+    projectOpenClawTranscript({ messages: [receipt] }),
+    project({ ...receipt, role: "assistant" }),
+    project({ ...receipt, customType: "other" }),
+    project({ ...receipt, excludeFromContext: false }),
+    project({ ...receipt, __openclaw: { ...receipt.__openclaw, truncated: true } }),
+    project({ ...receipt, openclawRunError: { summary: "Retry" } }),
+    project({ ...receipt, content: [call] }),
+    project({ ...receipt, content: [call, result, { type: "text", text: "Review" }] }),
+    project({ ...receipt, content: [call, { ...result, toolCallId: "other" }] }),
+    project({ ...receipt, content: [{ ...call, name: "other" }, result] }),
+    ...[
+      { ...args, action: "update" },
+      { ...args, outcome: "progress" },
+      { ...args, summary: "Check the logs" },
+    ].map((input) => project({ ...receipt, content: [{ ...call, arguments: input }, result] })),
+    ...[
+      { isError: true },
+      { isError: undefined },
+      { details: { ok: false } },
+      { content: [{ type: "text", text: '{"ok":false,"outcome":"no_change"}' }] },
+      { content: [{ type: "text", text: "invalid" }] },
+      { content: [{ type: "text", text: '{"ok":true,"outcome":"blocked"}' }] },
+      { content: [{ type: "text", text: '{"ok":true,"outcome":"no_change","alert":"Review"}' }] },
+      { content: [...result.content, { type: "text", text: "Review" }] },
+    ].map((patch) => project({ ...receipt, content: [call, { ...result, ...patch }] })),
+    project(receipt, { ...item, error: "Retry later" }),
+    project(receipt, { ...item, unpairedCall: true }),
+    project(receipt, { ...item, summary: "Review" }),
+    ...["failed", "blocked", "running", "skipped", undefined].map((status) =>
+      project(receipt, { ...item, status }),
+    ),
+  ]) {
+    expect(rows.some((row) => row.role === "tool")).toBe(true);
+  }
 });
 
 it("anchors activity once across display fragments and leaves ambiguous results separate", () => {

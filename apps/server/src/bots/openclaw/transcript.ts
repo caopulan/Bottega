@@ -53,6 +53,7 @@ const Message = Schema.Struct({
   openclawDelivery: Schema.optional(Schema.Unknown),
   provenance: Schema.optional(Schema.Unknown),
   display: flag,
+  excludeFromContext: Schema.optional(Schema.Unknown),
   isReasoning: flag,
   phase: text,
   customType: text,
@@ -996,6 +997,87 @@ function displayedToolFields(
   };
 }
 
+// The Gateway exposes this nested tool even when it suppresses the enclosing scheduled reply.
+const decodeNoChangeReceipt = Schema.decodeUnknownOption(
+  Schema.Struct({
+    arguments: Schema.Struct({
+      action: Schema.Literal("record_result"),
+      outcome: Schema.Literal("no_change"),
+    }),
+    details: Schema.Struct({ ok: Schema.Literal(true) }),
+    content: Schema.Tuple([
+      Schema.Struct({
+        type: Schema.Literal("text"),
+        text: Schema.fromJsonString(
+          Schema.Struct({ ok: Schema.Literal(true), outcome: Schema.Literal("no_change") }),
+        ),
+      }),
+    ]),
+  }),
+  { onExcessProperty: "error" },
+);
+
+function isNoChangeReceipt(
+  message: typeof Message.Type,
+  blocks: readonly (typeof Block.Type)[],
+  items: readonly ActivityItem[],
+) {
+  if (
+    message.role !== "custom" ||
+    message.customType !== "openclaw.nested-tool.v1" ||
+    message.excludeFromContext !== true ||
+    !(message.__openclaw?.runId || message.runId) ||
+    message.__openclaw?.truncated ||
+    message.__openclaw?.media?.length ||
+    message.errorMessage ||
+    message.openclawRunError ||
+    message.isError ||
+    message.is_error ||
+    message.stopReason ||
+    message.text ||
+    !Array.isArray(message.content) ||
+    message.content.length !== 2
+  )
+    return false;
+  const [item] = items;
+  if (
+    items.length !== 1 ||
+    !item?.toolCallId ||
+    item.unpairedCall ||
+    item.name !== "automations" ||
+    item.phase !== "end" ||
+    item.status !== "completed" ||
+    item.error ||
+    item.summary ||
+    item.meta ||
+    item.delegation?.length ||
+    item.commandBearing
+  )
+    return false;
+  const [call, result] = blocks;
+  return (
+    call?.type === "toolCall" &&
+    call.name === "automations" &&
+    call.id === item.toolCallId &&
+    !call.isError &&
+    !call.is_error &&
+    result?.type === "toolResult" &&
+    result.toolName === "automations" &&
+    result.toolCallId === call.id &&
+    result.isError === false &&
+    !result.is_error &&
+    !result.text &&
+    result.output === undefined &&
+    Option.isSome(
+      decodeNoChangeReceipt({
+        arguments: call.arguments,
+        details: result.details,
+        content: result.content,
+      }),
+    )
+  );
+}
+
 type ToolFragment = {
   index: number;
   details: string[];
@@ -1085,6 +1167,7 @@ function activityGroups(
 export function projectOpenClawTranscript(
   page: typeof GatewayTranscript.Type,
   limit = 32_000,
+  view: "chat" | "automationRun" = "chat",
 ): OpenClawChatMessage[] {
   const messages = page.messages.flatMap((raw) => {
     const message = Option.getOrUndefined(decodeMessage(raw));
@@ -1225,6 +1308,15 @@ export function projectOpenClawTranscript(
       );
       continue;
     }
+    const group = sourceId ? groups.get(sourceId) : undefined;
+    const blocks = visibleBlocks(m.content);
+    if (
+      view === "chat" &&
+      sibling === 0 &&
+      group?.last === m &&
+      isNoChangeReceipt(m, blocks, group.items)
+    )
+      continue;
     if (yieldedTurn.current && !resultEnvelope && role !== "tool") {
       const resumeDetail =
         origin?.event === "subagent"
@@ -1253,7 +1345,7 @@ export function projectOpenClawTranscript(
       continue;
     }
     if (m.isReasoning) {
-      const thinkingText = visibleBlocks(m.content)
+      const thinkingText = blocks
         .map((b) => (b.type === "thinking" ? b.thinking : isText(b.type) ? b.text : undefined))
         .filter((v): v is string => Boolean(v?.trim()))
         .join("\n");
@@ -1263,7 +1355,6 @@ export function projectOpenClawTranscript(
       }
       continue;
     }
-    const group = sourceId ? groups.get(sourceId) : undefined;
     const toolWidgets: Media[] = [];
     const addTool = (
       source: ToolSource,
@@ -1333,7 +1424,7 @@ export function projectOpenClawTranscript(
       }
     };
     if (resultEnvelope) {
-      const nested = visibleBlocks(m.content).find((block) => toolType(block.type) === "result");
+      const nested = blocks.find((block) => toolType(block.type) === "result");
       const body =
         publicText(m.content) ||
         publicText(nested?.content ?? nested?.output) ||
@@ -1406,7 +1497,7 @@ export function projectOpenClawTranscript(
         const value = typeof m.content === "string" ? m.content : m.text;
         if (value) pushTextWithShortcodes(value);
       }
-      for (const b of visibleBlocks(m.content)) {
+      for (const b of blocks) {
         const op = toolType(b.type);
         if (op) {
           flush();
