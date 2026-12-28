@@ -523,6 +523,7 @@ export const OpenClawChatMessage = Schema.Struct({
       Schema.Struct({
         kind: Schema.Literal("tool"),
         title: Schema.String,
+        noChangeReceipt: Optional(Schema.Literal(true)),
         category: Optional(ToolCategory),
         command: Optional(Schema.String),
         filePath: Optional(Schema.String),

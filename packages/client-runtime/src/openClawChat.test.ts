@@ -34,6 +34,7 @@ import {
   mergeOpenClawChatHistory,
   openClawAttachmentDraft,
   openClawChatDraft,
+  openClawChatViewOptions,
   openClawComposerSubmission,
   openClawDirectMessage,
   openClawDirectoryRows,
@@ -395,6 +396,51 @@ it("uses the same tool visibility for current and legacy history and keeps each 
     "two-final",
     "one-final",
   ]);
+});
+
+it("hides only confirmed no-change receipts by default and restores them in expanded activity", () => {
+  const tool = { kind: "tool", title: "Automations", status: "completed" } as const;
+  const receipt = {
+    id: "receipt",
+    at: 1,
+    role: "tool",
+    text: '{"ok":true,"outcome":"no_change"}',
+    presentation: { ...tool, noChangeReceipt: true },
+  } as const;
+  const messages: OpenClawChatMessage[] = [
+    { ...receipt, runId: "quiet" },
+    { ...receipt, runId: "mixed", id: "another" },
+    { ...receipt, runId: "mixed", id: "normal", presentation: tool },
+    { id: "reply", runId: "mixed", at: 2, role: "assistant", text: "Reminder" },
+    { ...receipt, runId: "failed", id: "failed", presentation: { ...tool, status: "failed" } },
+  ];
+  const registry = AtomRegistry.make();
+  const { activityMode } = registry.get(openClawChatViewOptions("main"));
+  registry.dispose();
+  expect(openClawConversationTurns(messages, "showAll", mFallback, activityMode)).toMatchObject([
+    {
+      turn: {
+        runId: "mixed",
+        segments: [{ entries: [{ message: { id: "normal" } }] }, { message: { id: "reply" } }],
+      },
+    },
+    { turn: { runId: "failed" } },
+  ]);
+  for (const mode of ["expanded", undefined] as const) {
+    expect(openClawConversationTurns(messages, "showAll", mFallback, mode)).toMatchObject([
+      { turn: { runId: "quiet" } },
+      {
+        turn: {
+          runId: "mixed",
+          segments: [
+            { entries: [{ message: { id: "another" } }, { message: { id: "normal" } }] },
+            { message: { id: "reply" } },
+          ],
+        },
+      },
+      { turn: { runId: "failed" } },
+    ]);
+  }
 });
 
 it("lists each agent with its own destination and distinguishes agents with the same name", () => {
