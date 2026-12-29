@@ -1,6 +1,5 @@
 import { scopedProjectKey, scopeProjectRef } from "../environment/scoped.ts";
 import {
-  repositoryGroupingDisplayNameOf,
   repositoryGroupingKeyOf,
   type EnvironmentAvatar,
   type EnvironmentAvatars,
@@ -8,6 +7,7 @@ import {
   type ProjectCustomGroup,
   type ProjectIconOverride,
   type ProjectId,
+  type RepositoryIdentity,
   type ScopedProjectRef,
   type ServerConfig,
   type SidebarProjectGroupingMode,
@@ -305,6 +305,20 @@ export function resolveScratchProjectScopeKey(
     : key;
 }
 
+function repositoryShortNameOf(identity: RepositoryIdentity): string | null {
+  const originSource =
+    identity.origin?.displayName?.trim() || identity.origin?.canonicalKey?.trim();
+  if (originSource) {
+    return originSource.split("/").filter(Boolean).at(-1) ?? null;
+  }
+  const directName = identity.name?.trim();
+  if (directName) {
+    return directName;
+  }
+  const fallbackSource = identity.displayName?.trim() || identity.canonicalKey.trim();
+  return fallbackSource.split("/").filter(Boolean).at(-1) ?? null;
+}
+
 export function deriveProjectGroupLabel(input: {
   readonly groupKey: string;
   readonly representative: Pick<EnvironmentProject, "title" | "repositoryIdentity">;
@@ -313,44 +327,33 @@ export function deriveProjectGroupLabel(input: {
   >;
 }): string {
   const sharedTitles = uniqueNonEmptyValues(input.members.map((member) => member.title));
-  const sharedDisplayNames = uniqueNonEmptyValues(
-    input.members.map((member) =>
-      member.repositoryIdentity ? repositoryGroupingDisplayNameOf(member.repositoryIdentity) : null,
-    ),
-  );
-  const sharedRepositoryNames = uniqueNonEmptyValues(
-    input.members.map((member) => member.repositoryIdentity?.name),
-  );
-  const sharedTitle = sharedTitles[0];
-  if (
-    sharedTitles.length === 1 &&
-    sharedTitle !== undefined &&
-    (input.members.some((member) => member.hasCustomTitle === true) ||
-      (!sharedDisplayNames.includes(sharedTitle) && !sharedRepositoryNames.includes(sharedTitle)))
-  ) {
-    return sharedTitle;
-  }
-  if (sharedDisplayNames.length === 1) {
-    return sharedDisplayNames[0]!;
+  if (sharedTitles.length === 1) {
+    return sharedTitles[0]!;
   }
 
-  if (sharedRepositoryNames.length === 1) {
-    return sharedRepositoryNames[0]!;
-  }
-
-  // A whole-repository group is named for the repository, not one member's folder:
-  // clones can disagree on its casing. A subfolder group keeps its own title.
-  const representativeIdentity = input.representative.repositoryIdentity;
-  if (
-    representativeIdentity &&
-    input.groupKey === repositoryGroupingKeyOf(representativeIdentity)
-  ) {
-    return (
-      repositoryGroupingDisplayNameOf(representativeIdentity) ??
-      representativeIdentity.name ??
-      input.representative.title
+  const isWholeRepositoryGroup = input.members.some(
+    (member) =>
+      member.repositoryIdentity != null &&
+      input.groupKey === repositoryGroupingKeyOf(member.repositoryIdentity),
+  );
+  if (isWholeRepositoryGroup) {
+    const sharedRepositoryNames = uniqueNonEmptyValues(
+      input.members.map((member) =>
+        member.repositoryIdentity ? repositoryShortNameOf(member.repositoryIdentity) : null,
+      ),
     );
+    if (sharedRepositoryNames.length === 1) {
+      return sharedRepositoryNames[0]!;
+    }
+
+    // A whole-repository group is named for the repository, not one member's folder:
+    // clones can disagree on its casing. A subfolder group keeps its own title.
+    const representativeIdentity = input.representative.repositoryIdentity;
+    if (representativeIdentity) {
+      return repositoryShortNameOf(representativeIdentity) ?? input.representative.title;
+    }
   }
+
   return input.representative.title;
 }
 
