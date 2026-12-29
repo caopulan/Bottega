@@ -315,12 +315,12 @@ describe("sidebar project folder new thread", () => {
         <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
       </SidebarProvider>,
     );
-    await userEvent.click(screen.getByRole("button", { name: "New session in acme/demo-repo" }));
+    await userEvent.click(screen.getByRole("button", { name: "New session in demo-repo" }));
     await userEvent.click(page.getByRole("menuitem", { name: "New agent session" }));
 
     expect(startThread).toHaveBeenCalledExactlyOnceWith(dev1ProjectRef);
 
-    await userEvent.click(screen.getByRole("button", { name: "New session in acme/demo-repo" }));
+    await userEvent.click(screen.getByRole("button", { name: "New session in demo-repo" }));
     await userEvent.click(page.getByRole("menuitem", { name: "New bot session" }));
 
     expect(screen.router?.state.location.pathname).toBe("/bots");
